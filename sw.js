@@ -4,26 +4,22 @@
  * - 核心 HTML / CSS / JS 采用 Network-First（联网永远秒同步最新迭代，断网无缝走离线缓存）
  * - 大体积离线解析库 vendor/* 与图标采用 Cache-First（加载飞快、零重复耗流量）
  */
-const CACHE_NAME = "sprint-quiz-studio-v3.2";
+const CACHE_NAME = "sprint-quiz-studio-v4.0";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./css/styles.css?v=3.2",
-  "./js/store.js?v=3.2",
-  "./js/parser.js?v=3.2",
-  "./js/ai.js?v=3.2",
-  "./js/exporter.js?v=3.2",
-  "./js/app.js?v=3.2",
+  "./css/styles.css?v=4.0",
+  "./js/store.js?v=4.0",
+  "./js/parser.js?v=4.0",
+  "./js/ai.js?v=4.0",
+  "./js/exporter.js?v=4.0",
+  "./js/app.js?v=4.0",
   "./icons/icon.svg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./banks/manifest.json",
-  "./banks/diagnostics.json",
-  "./banks/preventive.json",
-  "./banks/history.json",
-  "./banks/chemistry.json"
+  "./banks/manifest.json"
 ];
 
 const VENDOR_ASSETS = [

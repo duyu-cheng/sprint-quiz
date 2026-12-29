@@ -12,81 +12,189 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/styles.css?v=3.2" />
+  <link rel="stylesheet" href="css/styles.css?v=4.0" />
 </head>
 <body>
 
-  <!-- 顶部极简导航 -->
-  <header class="topbar">
-    <div class="brand" id="topBrand">
-      <button class="nav-back" id="btnBackHome" style="display:none" onclick="App.goHome()">🏠<span class="hide-xs"> 全部科目</span></button>
-      <span id="brandTitle" class="brand-title">📚 万能期末冲刺刷题站</span>
-      <span class="badge-rank" id="rankBadge" style="display:none">冲刺中</span>
-      <button class="icon-btn mobile-menu-btn" id="btnMobileTools" onclick="App.toggleMobileDrawer()" title="主题、字号、AI加工与更多工具">⚙️ 工具</button>
-    </div>
-    <div class="controls" id="topControls">
-      <button class="icon-btn highlight" onclick="App.openImportModal()">+ 导入题库</button>
-      <button class="icon-btn" id="btnAICfgTop" onclick="App.openAICfgModal()">🤖 AI 配置</button>
-      <button class="icon-btn" id="btnInstallTop" style="display:none" onclick="App.triggerPWAInstall()" title="添加到手机桌面像App一样全屏使用">📲 装App</button>
-      <button class="icon-btn" id="thWarm" onclick="App.setTheme('warm')" title="暖纸米黄护眼">📜 暖纸</button>
-      <button class="icon-btn" id="thGreen" onclick="App.setTheme('green')" title="柔绿护眼">🌿 柔绿</button>
-      <button class="icon-btn" id="thDark" onclick="App.setTheme('dark')" title="夜间深色">🌙 夜间</button>
-      <button class="icon-btn" onclick="App.stepFont(-1)" title="缩小字号">A-</button>
-      <button class="icon-btn" onclick="App.stepFont(1)" title="放大字号">A+</button>
-    </div>
+  <!-- 极简子页顶部条（仅在进入科目大厅 #viewHub 时显示） -->
+  <header class="sub-topbar" id="subTopbar" style="display:none">
+    <button class="pure-icon-btn" onclick="App.exitHub()" aria-label="返回" title="返回">‹</button>
+    <div class="sub-topbar-title" id="subTopbarTitle">科目大厅</div>
+    <button class="pure-icon-btn" onclick="App.openCurrentBankActions()" aria-label="题库管理" title="题库管理">⋯</button>
   </header>
 
-  <!-- 视图 1：多科目首页看板 -->
-  <main class="wrap" id="viewHome">
-    <section class="hero">
-      <h1>导入任何题库 · 秒变护眼冲刺站</h1>
-      <p>完全继承「暖纸/柔绿/夜间」极简刷题手感，支持单选、多选、判断、填空、简答全题型；数据保存在本机浏览器，加工完可一键导出单文件 HTML 发给全班同学。</p>
-      <div class="pill-row">
-        <span class="pill">🏛️ 内置 4 科官方满血题库（2,926 题）</span>
-        <span class="pill">📄 支持再导入 Word / PDF / Excel / TXT</span>
-        <span class="pill">🎯 单选 · 多选 · 判断 · 填空 · 简答</span>
-        <span class="pill">🤖 自带 Key 全自动 / 零 Key 提示词接力</span>
-      </div>
-      <div class="hero-actions">
-        <button class="btn primary" onclick="App.openImportModal()">📥 导入新题库（Word / PDF / Excel / 粘贴）</button>
-        <button class="btn" onclick="App.restoreOfficialBanks()">🔄 同步 / 恢复官方题库</button>
-        <button class="btn" onclick="AppExporter.downloadExcelTemplate()">📊 下载标准 Excel 模板</button>
-      </div>
-    </section>
+  <!-- 视图 1：v4.0 原生 4-Tab 极简主壳（首页 / 题库 / 闪卡 / 我的） -->
+  <div class="app-shell" id="viewHome">
+    <!-- Tab 1：首页（方案 B 温暖陪伴 + 统一暖系去刺眼红） -->
+    <main class="shell-page" id="tabHome">
+      <header class="shell-header">
+        <h1 class="shell-title">首页</h1>
+        <div class="shell-head-actions">
+          <button class="shell-chip" id="homeThemeBtn" onclick="App.cycleTheme()" title="切换护眼主题">暖纸</button>
+          <button class="shell-chip primary" onclick="App.openImportModal()">+ 导题</button>
+        </div>
+      </header>
 
-    <!-- PWA 手机桌面安装引导条（已安装为独立 App 时自动隐藏） -->
-    <section class="pwa-banner" id="pwaBanner" style="display:none">
-      <div class="pwa-banner-left">
-        <span class="pwa-banner-icon">📲</span>
-        <div>
-          <strong>添加到手机桌面 · 秒变全屏离线刷题 App</strong>
-          <div class="pwa-banner-sub" id="pwaBannerSub">无地址栏遮挡、支持地铁/考场断网离线刷题、左右手势滑屏切题。</div>
+      <!-- 欢迎与期末倒计时卡（方案 B） -->
+      <section class="welcome-card">
+        <div class="welcome-left">
+          <div class="welcome-title" id="homeGreeting">欢迎回来，冲刺中</div>
+          <div class="welcome-sub" id="homeSubTip">每天清 30 题，考前稳拿高分</div>
+          <button class="countdown-pill" id="homeCountdownBtn" onclick="App.openExamDateSheet()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+            <span id="homeCountdownTxt">设置期末考倒计时</span>
+          </button>
+        </div>
+        <div class="welcome-mascot" aria-hidden="true">
+          <svg width="70" height="70" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="40" cy="42" r="32" fill="var(--primary-soft)"/>
+            <ellipse cx="40" cy="46" rx="22" ry="20" fill="var(--surface)" stroke="var(--primary)" stroke-width="2.3"/>
+            <path d="M22 33 L27 22 L34 29" fill="var(--surface)" stroke="var(--primary)" stroke-width="2.3" stroke-linejoin="round"/>
+            <path d="M58 33 L53 22 L46 29" fill="var(--surface)" stroke="var(--primary)" stroke-width="2.3" stroke-linejoin="round"/>
+            <circle cx="32.5" cy="41" r="4.2" fill="var(--text)"/>
+            <circle cx="47.5" cy="41" r="4.2" fill="var(--text)"/>
+            <circle cx="34" cy="39.5" r="1.5" fill="#FFF"/>
+            <circle cx="49" cy="39.5" r="1.5" fill="#FFF"/>
+            <ellipse cx="26" cy="46" rx="3" ry="1.6" fill="var(--accent)" opacity="0.28"/>
+            <ellipse cx="54" cy="46" rx="3" ry="1.6" fill="var(--accent)" opacity="0.28"/>
+            <path d="M37 46 L40 49.5 L43 46 Z" fill="var(--accent)"/>
+            <rect x="47" y="49" width="19" height="15" rx="3.5" transform="rotate(-10 47 49)" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>
+            <path d="M52 54 L61 52.5 M53 58 L59 57" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M65 18 L66.8 22.2 L71 24 L66.8 25.8 L65 30 L63.2 25.8 L59 24 L63.2 22.2 Z" fill="var(--accent)"/>
+          </svg>
+        </div>
+      </section>
+
+      <!-- 今日学习状态主卡（动态渲染：有题库显示刷题卡 / 空题库显示引导卡） -->
+      <section id="homeHeroHost"></section>
+
+      <!-- 2×2 极简宫格（统一暖系护眼配色，告别刺眼红） -->
+      <section class="home-tile-grid" id="homeTileGrid"></section>
+
+      <!-- 公共题库按需领取安静引导条（仅当还有未领取的公共库时轻柔显示） -->
+      <section class="public-hint-strip" id="homePublicStrip" style="display:none" onclick="App.openPublicBanksSheet()">
+        <span id="homePublicStripTxt">公共题库有 4 科热门真题可按需领取</span>
+        <span class="public-hint-go">去看看 ›</span>
+      </section>
+    </main>
+
+    <!-- Tab 2：题库（题库方案 1：极致瘦身我的题库 + 公共库按需领取） -->
+    <main class="shell-page" id="tabBanks" style="display:none">
+      <header class="shell-header">
+        <h1 class="shell-title">题库</h1>
+        <div class="shell-head-actions">
+          <button class="shell-chip" id="btnOpenPublicLib" onclick="App.openPublicBanksSheet()">公共库</button>
+          <button class="shell-chip primary" onclick="App.openImportModal()">+ 导入题库</button>
+        </div>
+      </header>
+      <div class="section-cap" id="myBanksCaption">我的题库</div>
+      <section class="slim-bank-list" id="bankGrid"></section>
+    </main>
+
+    <!-- Tab 3：闪卡（一点直达当前科目高频题眼闪卡） -->
+    <main class="shell-page" id="tabCards" style="display:none">
+      <header class="shell-header">
+        <h1 class="shell-title">闪卡</h1>
+        <div class="shell-head-actions">
+          <button class="shell-chip" id="tabCardsBankBtn" onclick="App.openBankPickerSheet()">切换科目 ▾</button>
+          <button class="shell-chip" onclick="App.addManualFlashcard()">+ 加卡</button>
+        </div>
+      </header>
+      <div id="tabCardsEmpty" style="display:none"></div>
+      <div id="tabCardsBody">
+        <div class="filter-bar" style="margin-bottom:12px">
+          <select id="fcCat" onchange="App.renderFlashcard(true)"><option value="all">全部模块</option></select>
+          <button class="pill-toggle" id="fcOnlyTodo" onclick="App.toggleFcTodo()">仅看未记住</button>
+          <span style="margin-left:auto;font-size:0.8rem;color:var(--muted)" id="fcProgress"></span>
+        </div>
+        <div class="swipe-stage" id="fcSwipeStage">
+          <div class="swipe-pill" id="fcSwipePill"></div>
+          <div id="fcHost"></div>
         </div>
       </div>
-      <div class="pwa-banner-actions">
-        <a class="btn sm primary" href="downloads/冲刺刷题-安卓版.apk" download="冲刺刷题-安卓版.apk" style="text-decoration:none">🤖 下载安卓 App (.apk)</a>
-        <button class="btn sm" onclick="App.triggerPWAInstall()">iPhone / 桌面指引</button>
-        <button class="mini-btn" onclick="App.dismissPWABanner()" title="暂不提醒">✕</button>
-      </div>
-    </section>
+    </main>
 
-    <section class="bank-grid" id="bankGrid"></section>
+    <!-- Tab 4：我的（极简分组设置与工具箱） -->
+    <main class="shell-page" id="tabMe" style="display:none">
+      <header class="shell-header">
+        <h1 class="shell-title">我的</h1>
+      </header>
 
-    <section class="footer-box">
-      <div>
-        <strong>📥 同学发来什么格式都能导</strong>
-        直接拖入 Word（.docx 含表格）、Excel（.xlsx/.csv）、PDF、TXT、JSON，甚至把你已有的诊断学/预防医学 HTML 拖进来也能秒识别。
-      </div>
-      <div>
-        <strong>✨ 没 Key 能用，有 Key 满血</strong>
-        无 AI 时本地秒解析立刻开刷；配好 DeepSeek/智谱/硅基流动 Key 可一键批量生成「题眼+秒选+闪卡+冲刺路线」，没 Key 也能用免费「提示词接力」。
-      </div>
-      <div>
-        <strong>📤 一个人加工，全班直接刷</strong>
-        点科目卡片上的「导出独立 HTML」，生成一个零依赖单文件发到班级群，同学点开就能享受完整护眼刷题体验，无需任何配置。
-      </div>
-    </section>
-  </main>
+      <div class="me-group-lbl">AI 与刷题偏好</div>
+      <section class="me-card">
+        <button class="me-row" onclick="App.openAICfgModal()">
+          <span class="me-row-l"><strong>AI 接口配置</strong><small>千问 / DeepSeek / 自定义 Key（仅存本机）</small></span>
+          <span class="me-row-r"><span class="me-val" id="meAIStatus">未配置</span> ›</span>
+        </button>
+        <div class="me-row no-tap">
+          <span class="me-row-l"><strong>AI 讲题风格</strong><small>决定 4 格精讲与老师追问的口吻</small></span>
+          <select class="me-select" id="meStyleSel" onchange="App.setTutorStyle(this.value)">
+            <option value="killer">⚡ 秒杀派</option>
+            <option value="humor">🤣 段子派</option>
+            <option value="logic">📐 逻辑派</option>
+          </select>
+        </div>
+        <div class="me-row no-tap">
+          <span class="me-row-l"><strong>护眼主题</strong></span>
+          <div class="me-seg">
+            <button class="me-seg-btn" id="meThWarm" onclick="App.setTheme('warm')">暖纸</button>
+            <button class="me-seg-btn" id="meThGreen" onclick="App.setTheme('green')">柔绿</button>
+            <button class="me-seg-btn" id="meThDark" onclick="App.setTheme('dark')">夜间</button>
+          </div>
+        </div>
+        <div class="me-row no-tap">
+          <span class="me-row-l"><strong>题面字号</strong></span>
+          <div class="me-seg">
+            <button class="me-seg-btn" onclick="App.setExactFont(15)">小</button>
+            <button class="me-seg-btn" onclick="App.setExactFont(17)">标准</button>
+            <button class="me-seg-btn" onclick="App.setExactFont(19)">大</button>
+          </div>
+        </div>
+        <button class="me-row" onclick="App.openExamDateSheet()">
+          <span class="me-row-l"><strong>期末考试倒计时</strong><small>在首页显示剩余天数提醒</small></span>
+          <span class="me-row-r"><span class="me-val" id="meExamDateVal">未设置</span> ›</span>
+        </button>
+      </section>
+
+      <div class="me-group-lbl">题库与工具</div>
+      <section class="me-card">
+        <button class="me-row" onclick="App.openPublicBanksSheet()">
+          <span class="me-row-l"><strong>公共题库中心</strong><small>按需领取热门期末题库</small></span>
+          <span class="me-row-r"><span class="me-val" id="mePubCnt">查看</span> ›</span>
+        </button>
+        <button class="me-row" onclick="AppExporter.downloadExcelTemplate()">
+          <span class="me-row-l"><strong>下载标准 Excel 导题模板</strong><small>含单选/多选/判断/填空/简答示例</small></span>
+          <span class="me-row-r">›</span>
+        </button>
+        <button class="me-row" onclick="App.triggerPWAInstall()">
+          <span class="me-row-l"><strong>分享网址 / 下载安卓 App</strong><small>把刷题工具发给室友一起冲刺</small></span>
+          <span class="me-row-r">›</span>
+        </button>
+      </section>
+
+      <div class="me-footer-note">万能期末冲刺刷题站 v4.0 · 题库与刷题进度均保存在本机</div>
+    </main>
+
+    <!-- 底部固定 4-Tab 原生导航栏（极简统一线条 SVG 图标） -->
+    <nav class="app-bottom-nav" id="appBottomNav" aria-label="主导航">
+      <button class="bnav-btn active" id="bnavHome" onclick="App.switchMainTab('home')">
+        <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+        <span>首页</span>
+      </button>
+      <button class="bnav-btn" id="bnavBanks" onclick="App.switchMainTab('banks')">
+        <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+        <span>题库</span>
+      </button>
+      <button class="bnav-btn" id="bnavCards" onclick="App.switchMainTab('cards')">
+        <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        <span>闪卡</span>
+      </button>
+      <button class="bnav-btn" id="bnavMe" onclick="App.switchMainTab('me')">
+        <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+        <span>我的</span>
+      </button>
+    </nav>
+  </div>
 
   <!-- 视图 2：科目大厅（选章节 / 闪卡 / 冲刺路线 / 错题雷达 / 管理工具） -->
   <main class="wrap narrow" id="viewHub" style="display:none">
@@ -158,19 +266,8 @@
       <div class="day-list" id="planHost"></div>
     </section>
 
-    <!-- 2.3 题眼闪卡 -->
-    <section id="hubViewCards" style="display:none">
-      <div class="filter-bar">
-        <select id="fcCat" onchange="App.renderFlashcard(true)"><option value="all">全部模块</option></select>
-        <button class="pill-toggle" id="fcOnlyTodo" onclick="App.toggleFcTodo()">仅看未记住</button>
-        <button class="btn sm" onclick="App.addManualFlashcard()">+ 手动加卡</button>
-        <span style="margin-left:auto;font-size:0.82rem;color:var(--muted)" id="fcProgress"></span>
-      </div>
-      <div class="swipe-stage" id="fcSwipeStage">
-        <div class="swipe-pill" id="fcSwipePill"></div>
-        <div id="fcHost"></div>
-      </div>
-    </section>
+    <!-- 2.3 题眼闪卡（保留占位容器，主入口已升级至底部「闪卡」Tab） -->
+    <section id="hubViewCards" style="display:none"></section>
 
     <!-- 2.4 错题统计雷达 -->
     <section id="hubViewWrong" style="display:none">
@@ -653,6 +750,69 @@
     </div>
   </div>
 
+  <!-- 底部抽屉 A：快速切换当前科目 -->
+  <div class="sheet-backdrop" id="sheetBankPicker" onclick="if(event.target===this)App.closeSheet('sheetBankPicker')">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <strong>切换当前冲刺科目</strong>
+        <button class="modal-close" onclick="App.closeSheet('sheetBankPicker')">✕</button>
+      </div>
+      <div class="sheet-body" id="bankPickerList"></div>
+    </div>
+  </div>
+
+  <!-- 底部抽屉 B：单个题库管理操作（收纳 AI加工 / 修题 / 导出 / 删除，保持题库页清爽） -->
+  <div class="sheet-backdrop" id="sheetBankActions" onclick="if(event.target===this)App.closeSheet('sheetBankActions')">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <strong id="bankActionsTitle">题库管理</strong>
+        <button class="modal-close" onclick="App.closeSheet('sheetBankActions')">✕</button>
+      </div>
+      <div class="sheet-body" id="bankActionsBody"></div>
+    </div>
+  </div>
+
+  <!-- 底部抽屉 C：公共题库中心（题库方案 1：按需一键领取，不强塞无关科目） -->
+  <div class="sheet-backdrop" id="sheetPublicBanks" onclick="if(event.target===this)App.closeSheet('sheetPublicBanks')">
+    <div class="sheet-panel" style="max-height:82vh;display:flex;flex-direction:column">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div>
+          <strong>公共题库 · 按需领取</strong>
+          <div style="font-size:0.76rem;color:var(--muted);margin-top:2px">需要哪科领哪科，默认不占用你的首页空间</div>
+        </div>
+        <button class="modal-close" onclick="App.closeSheet('sheetPublicBanks')">✕</button>
+      </div>
+      <div class="sheet-body" id="publicBanksList" style="overflow-y:auto"></div>
+    </div>
+  </div>
+
+  <!-- 底部抽屉 D：设置期末考试倒计时日期 -->
+  <div class="sheet-backdrop" id="sheetExamDate" onclick="if(event.target===this)App.closeSheet('sheetExamDate')">
+    <div class="sheet-panel" style="max-width:440px">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <strong>设置期末考试日期</strong>
+        <button class="modal-close" onclick="App.closeSheet('sheetExamDate')">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="field">
+          <label>选择考试日期</label>
+          <input type="date" id="examDateInput" class="text-input" style="padding:10px 12px" />
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn sm" onclick="App.setQuickExamDays(7)">7 天后</button>
+          <button class="btn sm" onclick="App.setQuickExamDays(14)">14 天后</button>
+          <button class="btn sm" onclick="App.setQuickExamDays(30)">30 天后</button>
+          <button class="btn sm" onclick="App.clearExamDate()">清除倒计时</button>
+        </div>
+        <button class="btn primary" style="width:100%" onclick="App.saveExamDate()">保存倒计时</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 图片点击放大灯箱（化学曲线 / 解答步骤图） -->
   <div class="img-lightbox" id="imgLightbox" onclick="App.closeImgLightbox()">
     <img id="imgLightboxSrc" alt="放大预览" />
@@ -667,10 +827,10 @@
   <script src="vendor/pdf.min.js"></script>
 
   <!-- 应用核心模块 -->
-  <script src="js/store.js?v=3.2"></script>
-  <script src="js/parser.js?v=3.2"></script>
-  <script src="js/ai.js?v=3.2"></script>
-  <script src="js/exporter.js?v=3.2"></script>
-  <script src="js/app.js?v=3.2"></script>
+  <script src="js/store.js?v=4.0"></script>
+  <script src="js/parser.js?v=4.0"></script>
+  <script src="js/ai.js?v=4.0"></script>
+  <script src="js/exporter.js?v=4.0"></script>
+  <script src="js/app.js?v=4.0"></script>
 </body>
 </html>

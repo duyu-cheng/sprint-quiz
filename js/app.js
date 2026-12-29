@@ -32,6 +32,12 @@
   let variantMap = {};     // { [qId]: { loading, data, picked } }
   let tutorState = { qId: null, messages: [], loading: false };
 
+  // v4.0 原生 4-Tab 壳状态 + 题库方案 1 公共库缓存
+  let mainTab = "home"; // home | banks | cards | me
+  let quizReturnTarget = "shell"; // shell | hub
+  let publicCatalogCache = null; // { version, banks: [...] }
+  let actionBankId = null;
+
   // 闪卡状态
   let fcFiltered = [];
   let fcIdx = 0;
@@ -105,19 +111,30 @@
   function setTheme(t) {
     prefs.theme = t;
     document.documentElement.setAttribute("data-theme", t === "warm" ? "" : t);
-    document.getElementById("thWarm").classList.toggle("active", t === "warm");
-    document.getElementById("thGreen").classList.toggle("active", t === "green");
-    document.getElementById("thDark").classList.toggle("active", t === "dark");
     ["Warm", "Green", "Dark"].forEach((x) => {
-      const el = document.getElementById("shTh" + x);
-      if (el) el.classList.toggle("active", t === x.toLowerCase());
+      const low = x.toLowerCase();
+      ["th", "shTh", "meTh"].forEach((pre) => {
+        const el = document.getElementById(pre + x);
+        if (el) el.classList.toggle("active", t === low);
+      });
     });
+    const themeNames = { warm: "暖纸", green: "柔绿", dark: "夜间" };
+    const hBtn = document.getElementById("homeThemeBtn");
+    if (hBtn) hBtn.textContent = themeNames[t] || "暖纸";
     const metaTheme = document.getElementById("metaThemeColor");
     if (metaTheme) {
       const colorMap = { warm: "#F5F0E6", green: "#E7F0E7", dark: "#16181D" };
       metaTheme.setAttribute("content", colorMap[t] || "#F5F0E6");
     }
     Store.savePrefs(prefs);
+  }
+
+  function cycleTheme() {
+    const order = ["warm", "green", "dark"];
+    const next = order[(order.indexOf(prefs.theme || "warm") + 1) % order.length];
+    setTheme(next);
+    const labels = { warm: "暖纸护眼", green: "柔绿护眼", dark: "夜间深色" };
+    toast("已切换：" + labels[next]);
   }
 
   function setExactFont(px) {
@@ -140,104 +157,542 @@
 
   function refreshAITopBadge() {
     const cfg = Store.getAIConfig();
-    const btn = document.getElementById("btnAICfgTop");
     const ready = !!cfg.apiKey || cfg.preset === "ollama";
-    btn.textContent = ready ? "🤖 AI 已就绪" : "🤖 AI 配置";
-    btn.title = ready ? `当前模型：${cfg.model}` : "点击配置 API Key，解锁一键生成题眼/闪卡/计划";
+    const btn = document.getElementById("btnAICfgTop");
+    if (btn) {
+      btn.textContent = ready ? "🤖 AI 已就绪" : "🤖 AI 配置";
+      btn.title = ready ? `当前模型：${cfg.model}` : "点击配置 API Key，解锁一键生成题眼/闪卡/计划";
+    }
+    const meAI = document.getElementById("meAIStatus");
+    if (meAI) meAI.textContent = ready ? `已就绪 · ${cfg.model}` : "未配置";
   }
 
-  // ========= 首页多科目看板 =========
-  async function goHome() {
-    currentBank = null;
-    progress = null;
+  // ========= v4.0 原生 4-Tab 主壳（首页 / 题库 / 闪卡 / 我的） =========
+  function closeSheet(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove("open");
+  }
+
+  function getActiveBank() {
+    if (!banks.length) return null;
+    if (prefs.activeBankId) {
+      const hit = banks.find((b) => b.id === prefs.activeBankId);
+      if (hit) return hit;
+    }
+    return banks[0];
+  }
+
+  function setActiveBankId(id) {
+    prefs.activeBankId = id;
+    Store.savePrefs(prefs);
+  }
+
+  function updateGreetingAndCountdown() {
+    const h = new Date().getHours();
+    const greet = h < 6 ? "夜深了，冲刺中" : h < 11 ? "早上好，冲刺中" : h < 14 ? "中午好，冲刺中" : h < 18 ? "下午好，冲刺中" : "晚上好，冲刺中";
+    const gEl = document.getElementById("homeGreeting");
+    if (gEl) gEl.textContent = greet;
+
+    const cTxt = document.getElementById("homeCountdownTxt");
+    const meVal = document.getElementById("meExamDateVal");
+    const dStr = prefs.examDate || "";
+    if (!dStr) {
+      if (cTxt) cTxt.textContent = "设置期末考试倒计时 ✎";
+      if (meVal) meVal.textContent = "未设置";
+      return;
+    }
+    const target = new Date(dStr + "T00:00:00");
+    const now = new Date();
+    const today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diff = Math.ceil((target - today0) / 86400000);
+    if (diff > 0) {
+      if (cTxt) cTxt.textContent = `距期末考还剩 ${diff} 天 ✎`;
+      if (meVal) meVal.textContent = `剩 ${diff} 天 (${dStr})`;
+    } else if (diff === 0) {
+      if (cTxt) cTxt.textContent = "就是今天 · 稳稳拿高分！";
+      if (meVal) meVal.textContent = "今天考试";
+    } else {
+      if (cTxt) cTxt.textContent = "考试已过 · 点击重设日期 ✎";
+      if (meVal) meVal.textContent = dStr;
+    }
+  }
+
+  function openExamDateSheet() {
+    const inp = document.getElementById("examDateInput");
+    if (inp) {
+      if (prefs.examDate) {
+        inp.value = prefs.examDate;
+      } else {
+        const d = new Date(Date.now() + 14 * 86400000);
+        inp.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      }
+    }
+    document.getElementById("sheetExamDate")?.classList.add("open");
+  }
+
+  function setQuickExamDays(days) {
+    const d = new Date(Date.now() + days * 86400000);
+    const str = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const inp = document.getElementById("examDateInput");
+    if (inp) inp.value = str;
+    prefs.examDate = str;
+    Store.savePrefs(prefs);
+    updateGreetingAndCountdown();
+    closeSheet("sheetExamDate");
+    toast(`已设为 ${days} 天后考试`);
+  }
+
+  function saveExamDate() {
+    const val = document.getElementById("examDateInput")?.value || "";
+    prefs.examDate = val;
+    Store.savePrefs(prefs);
+    updateGreetingAndCountdown();
+    closeSheet("sheetExamDate");
+    toast(val ? "已保存考试倒计时" : "已清除倒计时");
+  }
+
+  function clearExamDate() {
+    prefs.examDate = "";
+    Store.savePrefs(prefs);
+    updateGreetingAndCountdown();
+    closeSheet("sheetExamDate");
+    toast("已清除倒计时");
+  }
+
+  async function ensurePublicCatalog() {
+    if (!publicCatalogCache) {
+      publicCatalogCache = await Store.fetchPublicCatalog();
+    }
+    return publicCatalogCache;
+  }
+
+  async function switchMainTab(name) {
+    mainTab = name || "home";
     document.body.classList.remove("in-pure-quiz");
     document.getElementById("viewHome").style.display = "";
     document.getElementById("viewHub").style.display = "none";
     document.getElementById("viewQuizPure").style.display = "none";
-    document.getElementById("btnBackHome").style.display = "none";
-    document.getElementById("rankBadge").style.display = "none";
-    document.getElementById("brandTitle").textContent = "📚 万能期末冲刺刷题站";
-    await renderHome();
+    const subTop = document.getElementById("subTopbar");
+    if (subTop) subTop.style.display = "none";
+
+    const map = { home: "Home", banks: "Banks", cards: "Cards", me: "Me" };
+    Object.entries(map).forEach(([k, suf]) => {
+      const p = document.getElementById("tab" + suf);
+      const b = document.getElementById("bnav" + suf);
+      if (p) p.style.display = (k === mainTab ? "" : "none");
+      if (b) b.classList.toggle("active", k === mainTab);
+    });
+
+    if (mainTab === "home") await renderHome();
+    else if (mainTab === "banks") await renderBanksTab();
+    else if (mainTab === "cards") await renderCardsTab();
+    else if (mainTab === "me") await renderMeTab();
+    window.scrollTo({ top: 0 });
+  }
+
+  async function goHome() {
+    await switchMainTab("home");
+  }
+
+  async function exitHub() {
+    await switchMainTab(mainTab || "home");
   }
 
   async function renderHome() {
     banks = await Store.listBanks();
+    updateGreetingAndCountdown();
+    const active = getActiveBank();
+    const heroHost = document.getElementById("homeHeroHost");
+    const tileGrid = document.getElementById("homeTileGrid");
+    const pubStrip = document.getElementById("homePublicStrip");
+    const pubStripTxt = document.getElementById("homePublicStripTxt");
+
+    const catalog = await ensurePublicCatalog();
+    const ownedIds = new Set(banks.map((b) => b.id));
+    const unclaimed = (catalog.banks || []).filter((x) => !ownedIds.has(x.id));
+    const pubBtn = document.getElementById("btnOpenPublicLib");
+    if (pubBtn) pubBtn.textContent = unclaimed.length ? `公共库 (${unclaimed.length})` : "公共库";
+
+    if (pubStrip) {
+      if (unclaimed.length > 0) {
+        pubStrip.style.display = "";
+        if (pubStripTxt) pubStripTxt.textContent = `公共题库还有 ${unclaimed.length} 科热门期末题可按需领取`;
+      } else {
+        pubStrip.style.display = "none";
+      }
+    }
+
+    if (!active) {
+      heroHost.innerHTML = `<section class="home-hero-card" style="text-align:center;padding:24px 18px">
+        <div style="font-size:2rem;line-height:1">📚</div>
+        <div style="font-size:1.05rem;font-weight:800;color:var(--text)">导入你的第一份期末题库</div>
+        <div style="font-size:0.82rem;color:var(--muted);line-height:1.6">支持 Word(.docx) / PDF / Excel / TXT / JSON，秒变护眼刷题本 + AI 秒懂精讲；也可从公共库按需领取。</div>
+        <div class="home-btn-pair" style="grid-template-columns:1fr 1fr;margin-top:4px">
+          <button class="home-big-btn primary" onclick="App.openImportModal()">+ 导入我的题库</button>
+          <button class="home-big-btn" onclick="App.openPublicBanksSheet()">公共题库 (${(catalog.banks || []).length})</button>
+        </div>
+      </section>`;
+      tileGrid.innerHTML = "";
+      return;
+    }
+
+    const prog = await Store.getProgress(active.id);
+    const total = (active.questions || []).length;
+    const fcCnt = (active.flashcards || []).length;
+    const done = Object.keys(prog.answers || {}).length;
+    const ok = Object.values(prog.answers || {}).filter((x) => x.correct).length;
+    const wrong = Object.keys(prog.wrongSet || {}).length;
+    const stars = Object.keys(prog.stars || {}).length;
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    const acc = done ? Math.round((ok / done) * 100) : 0;
+    const todayCnt = Store.getTodayCount();
+    const planDays = (active.plan || []).length || 7;
+    // 估算当前处于第几天
+    let curDay = 1;
+    for (const p of (active.plan || [])) {
+      const dayQs = (active.questions || []).filter((q) => q.day === p.day);
+      if (dayQs.length && dayQs.some((q) => !prog.answers[q.id])) { curDay = p.day; break; }
+      if (dayQs.length) curDay = p.day;
+    }
+
+    heroHost.innerHTML = `<section class="home-hero-card">
+      <div class="home-card-head">
+        <span class="home-card-title">今日学习状态</span>
+        <span class="home-card-meta">进度 ${pct}% · ${done}/${total}</span>
+      </div>
+      <button class="cur-bank-bar" onclick="App.openBankPickerSheet()">
+        <div style="min-width:0">
+          <div class="cur-bank-cap">当前科目 · ${total} 题 · ${fcCnt} 闪卡</div>
+          <div class="cur-bank-name">${esc(active.icon || "📘")} ${esc(active.name)}</div>
+        </div>
+        <span class="cur-bank-chev">›</span>
+      </button>
+      <div class="home-stat-pair">
+        <div class="home-stat-mini">
+          <div class="home-stat-lbl">今日已刷</div>
+          <div class="home-stat-val">${todayCnt} 题</div>
+        </div>
+        <div class="home-stat-mini">
+          <div class="home-stat-lbl">待清错题</div>
+          <div class="home-stat-val ${wrong > 0 ? "warm-accent" : ""}">${wrong} 题</div>
+        </div>
+      </div>
+      <div class="home-btn-pair">
+        <button class="home-big-btn primary" onclick="App.homeQuickStart('continue')">▶ 继续刷题</button>
+        <button class="home-big-btn" onclick="App.homeQuickStart('mock')">🎲 随机模考</button>
+      </div>
+    </section>`;
+
+    tileGrid.innerHTML = `
+      <button class="home-tile" onclick="App.homeQuickStart('wrong')">
+        <div class="home-tile-top">
+          <span class="home-tile-ico tone-warm">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><line x1="10" y1="9" x2="16" y2="9"/><line x1="10" y1="13" x2="14" y2="13"/></svg>
+          </span>
+          <span class="home-tile-num ${wrong > 0 ? "warm-accent" : ""}">${wrong}</span>
+        </div>
+        <div><div class="home-tile-title">错题本</div><div class="home-tile-sub">温和复盘错题</div></div>
+      </button>
+      <button class="home-tile" onclick="App.homeQuickStart('star')">
+        <div class="home-tile-top">
+          <span class="home-tile-ico tone-warm">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          </span>
+          <span class="home-tile-num">${stars}</span>
+        </div>
+        <div><div class="home-tile-title">收藏夹</div><div class="home-tile-sub">考前必看难题</div></div>
+      </button>
+      <button class="home-tile" onclick="App.homeQuickStart('plan')">
+        <div class="home-tile-top">
+          <span class="home-tile-ico tone-pri">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="3"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          </span>
+          <span class="home-tile-num" style="font-size:1.05rem">Day ${curDay}</span>
+        </div>
+        <div><div class="home-tile-title">冲刺路线</div><div class="home-tile-sub">共 ${planDays} 天拆解</div></div>
+      </button>
+      <button class="home-tile" onclick="App.homeQuickStart('radar')">
+        <div class="home-tile-top">
+          <span class="home-tile-ico tone-pri">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          </span>
+          <span class="home-tile-num" style="font-size:1.08rem">${done ? acc + "%" : "—"}</span>
+        </div>
+        <div><div class="home-tile-title">章节雷达</div><div class="home-tile-sub">按章刷 &amp; 正确率</div></div>
+      </button>
+    `;
+  }
+
+  async function homeQuickStart(action) {
+    const active = getActiveBank();
+    if (!active) { openImportModal(); return; }
+    if (action === "continue") {
+      await openBank(active.id, "chapters", { silentHub: true });
+      quizReturnTarget = "shell";
+      enterPureQuiz({ reset: true });
+    } else if (action === "mock") {
+      await openBank(active.id, "chapters", { silentHub: true });
+      quizReturnTarget = "shell";
+      startMock50();
+    } else if (action === "wrong") {
+      await openBank(active.id, "chapters", { silentHub: true });
+      if (!Object.keys(progress.wrongSet || {}).length) {
+        toast("太棒了！当前科目还没有错题");
+        return;
+      }
+      quizReturnTarget = "shell";
+      enterPureQuiz({ state: "wrong" });
+    } else if (action === "star") {
+      await openBank(active.id, "chapters", { silentHub: true });
+      if (!Object.keys(progress.stars || {}).length) {
+        toast("当前科目还没有收藏难题，刷题时点右上角 ☆ 即可收藏");
+        return;
+      }
+      quizReturnTarget = "shell";
+      enterPureQuiz({ state: "star" });
+    } else if (action === "plan") {
+      await openBank(active.id, "plan");
+    } else if (action === "radar") {
+      await openBank(active.id, "chapters");
+    }
+  }
+
+  async function renderBanksTab() {
+    banks = await Store.listBanks();
+    const active = getActiveBank();
+    const cap = document.getElementById("myBanksCaption");
+    if (cap) cap.textContent = `我的题库（${banks.length}）`;
+
+    const catalog = await ensurePublicCatalog();
+    const ownedIds = new Set(banks.map((b) => b.id));
+    const unclaimedCnt = (catalog.banks || []).filter((x) => !ownedIds.has(x.id)).length;
+    const pubBtn = document.getElementById("btnOpenPublicLib");
+    if (pubBtn) pubBtn.textContent = unclaimedCnt ? `公共库 (${unclaimedCnt})` : "公共库";
+
     const grid = document.getElementById("bankGrid");
     if (!banks.length) {
-      grid.innerHTML = `<div class="card" style="grid-column:1/-1;text-align:center;padding:42px 20px">
-        <div style="font-size:2.4rem;margin-bottom:8px">📥</div>
-        <strong>还没有题库，拖入一份 Word / PDF / Excel 马上开始刷题！</strong>
-        <div style="margin-top:14px"><button class="btn primary" onclick="App.openImportModal()">➕ 导入我的第一个题库</button></div>
+      grid.innerHTML = `<div class="home-hero-card" style="text-align:center;padding:30px 18px">
+        <div style="font-size:2.1rem;line-height:1">📥</div>
+        <div style="font-weight:800">我的题库还是空的</div>
+        <div style="font-size:0.82rem;color:var(--muted)">导入自己的 Word / PDF / Excel 题库，或去右上角「公共库」按需领取。</div>
+        <div class="home-btn-pair" style="grid-template-columns:1fr 1fr;margin-top:6px">
+          <button class="home-big-btn primary" onclick="App.openImportModal()">+ 导入题库</button>
+          <button class="home-big-btn" onclick="App.openPublicBanksSheet()">逛公共库</button>
+        </div>
       </div>`;
       return;
     }
 
-    const cardsHtml = await Promise.all(banks.map(async (b) => {
+    const rows = await Promise.all(banks.map(async (b) => {
       const prog = await Store.getProgress(b.id);
       const total = (b.questions || []).length;
       const done = Object.keys(prog.answers || {}).length;
-      const ok = Object.values(prog.answers || {}).filter((x) => x.correct).length;
-      const wrong = Object.keys(prog.wrongSet || {}).length;
-      const pct = total ? Math.round((done / total) * 100) : 0;
-      const stats = Parser.summarizeQuestions(b.questions || []);
       const fcCnt = (b.flashcards || []).length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      const isCur = active && active.id === b.id;
 
-      const typeTags = [];
-      if (stats.byType.single + stats.byType.case + stats.byType.b1 > 0) {
-        typeTags.push(`单选 ${stats.byType.single + stats.byType.case + stats.byType.b1}`);
-      }
-      if (stats.byType.multi > 0) typeTags.push(`多选 ${stats.byType.multi}`);
-      if (stats.byType.judge > 0) typeTags.push(`判断 ${stats.byType.judge}`);
-      if (stats.byType.blank > 0) typeTags.push(`填空 ${stats.byType.blank}`);
-      if (stats.byType.short > 0) typeTags.push(`简答 ${stats.byType.short}`);
-
-      const cuePct = total ? Math.round((stats.withCue / total) * 100) : 0;
-      const officialBadge = b.isOfficial ? `<span class="c-badge official">🏛️ 官方内置</span>` : "";
-      const aiBadge = cuePct >= 60
-        ? `<span class="c-badge">✨ 满血版</span>`
-        : `<span class="c-badge muted">📄 基础版</span>`;
-
-      return `<article class="course">
-        <div class="c-head">
-          <span class="c-icon">${esc(b.icon || "📘")}</span>
-          <div class="c-badges">
-            ${officialBadge}
-            <span class="c-badge accent">${total} 题 · ${fcCnt} 闪卡</span>
-            ${aiBadge}
-          </div>
+      return `<article class="slim-bank-card ${isCur ? "is-active" : ""}">
+        <div class="slim-bank-ico">${esc(b.icon || "📘")}</div>
+        <div class="slim-bank-info" onclick="App.openBank('${b.id}','chapters')">
+          <div class="slim-bank-name">${esc(b.name)}</div>
+          <div class="slim-bank-meta">已刷 ${done} / ${total} 题 · ${fcCnt} 闪卡</div>
+          <div class="slim-bank-bar"><div style="width:${pct}%"></div></div>
         </div>
-        <h2 class="c-title">${esc(b.name)}</h2>
-        <p class="c-desc">${esc(b.desc || `收录 ${total} 题（有答案 ${stats.ansRate}%），内置 ${(b.plan || []).length} 天冲刺路线。`)}</p>
-        <div class="c-tags">
-          ${typeTags.map((t) => `<span class="c-tag">${t}</span>`).join("")}
-        </div>
-        <div class="prog-wrap">
-          <div>${done ? `本机进度：已刷 ${done}/${total} 题（对 ${ok} · 待清错题 ${wrong}）` : "本机进度：尚未开始"}</div>
-          <div class="prog-line"><div class="prog-fill" style="width:${pct}%"></div></div>
-        </div>
-        <div class="c-btns">
-          <button class="btn primary" onclick="App.openBankPure('${b.id}')">直接刷题 →</button>
-          <button class="btn" onclick="App.openBank('${b.id}','chapters')">进入科目大厅</button>
-        </div>
-        <div class="c-sub-btns">
-          <button class="mini-btn" onclick="App.openBankAndEnhance('${b.id}')">✨ AI 加工/接力</button>
-          <button class="mini-btn" onclick="App.exportBankById('${b.id}','html')">📤 导出独立HTML</button>
-          <button class="mini-btn" onclick="App.exportBankById('${b.id}','json')">📦 导出JSON</button>
-          <button class="mini-btn danger" style="margin-left:auto" onclick="App.deleteBankById('${b.id}')">🗑 删除</button>
+        <div class="slim-bank-acts">
+          <button class="slim-go-btn" onclick="App.openBankPure('${b.id}')">刷题</button>
+          <button class="slim-more-btn" onclick="App.openBankActionsSheet('${b.id}')" title="更多管理操作">⋯</button>
         </div>
       </article>`;
     }));
 
-    grid.innerHTML = cardsHtml.join("");
+    grid.innerHTML = rows.join("");
+  }
+
+  async function renderCardsTab() {
+    banks = await Store.listBanks();
+    const active = getActiveBank();
+    const emptyEl = document.getElementById("tabCardsEmpty");
+    const bodyEl = document.getElementById("tabCardsBody");
+    const bankBtn = document.getElementById("tabCardsBankBtn");
+
+    if (!active) {
+      if (bankBtn) bankBtn.style.display = "none";
+      if (bodyEl) bodyEl.style.display = "none";
+      if (emptyEl) {
+        emptyEl.style.display = "";
+        emptyEl.innerHTML = `<div class="home-hero-card" style="text-align:center;padding:30px 18px">
+          <div style="font-size:2rem">⚡</div>
+          <div style="font-weight:800">先导入或领取一个题库，即可刷高频闪卡</div>
+          <div style="margin-top:8px"><button class="home-big-btn primary" onclick="App.switchMainTab('banks')">去题库看看</button></div>
+        </div>`;
+      }
+      return;
+    }
+
+    if (bankBtn) {
+      bankBtn.style.display = "";
+      bankBtn.textContent = `${active.icon || "📘"} ${active.name.slice(0, 8)}${active.name.length > 8 ? "…" : ""} ▾`;
+    }
+    if (emptyEl) emptyEl.style.display = "none";
+    if (bodyEl) bodyEl.style.display = "";
+
+    currentBank = active;
+    progress = await Store.getProgress(active.id);
+    initFilters();
+    renderFlashcard(true);
+  }
+
+  async function renderMeTab() {
+    refreshAITopBadge();
+    updateGreetingAndCountdown();
+    setTheme(prefs.theme || "warm");
+    const stSel = document.getElementById("meStyleSel");
+    if (stSel) stSel.value = prefs.tutorStyle || "killer";
+    const catalog = await ensurePublicCatalog();
+    const ownedIds = new Set((await Store.listBanks()).map((b) => b.id));
+    const unclaimedCnt = (catalog.banks || []).filter((x) => !ownedIds.has(x.id)).length;
+    const pubEl = document.getElementById("mePubCnt");
+    if (pubEl) pubEl.textContent = unclaimedCnt ? `还有 ${unclaimedCnt} 科可领` : "已全部领取";
+  }
+
+  async function openBankPickerSheet() {
+    banks = await Store.listBanks();
+    const active = getActiveBank();
+    const list = document.getElementById("bankPickerList");
+    if (!banks.length) {
+      openPublicBanksSheet();
+      return;
+    }
+    list.innerHTML = `<div class="action-sheet-list">` + banks.map((b) => {
+      const isCur = active && active.id === b.id;
+      return `<button class="action-sheet-btn" onclick="App.selectActiveBank('${b.id}')">
+        <span>${esc(b.icon || "📘")} ${esc(b.name)} <small style="color:var(--muted);font-weight:600">(${(b.questions || []).length}题)</small></span>
+        <span style="color:var(--primary)">${isCur ? "✓ 当前" : "切换"}</span>
+      </button>`;
+    }).join("") + `</div>`;
+    document.getElementById("sheetBankPicker")?.classList.add("open");
+  }
+
+  async function selectActiveBank(id) {
+    setActiveBankId(id);
+    closeSheet("sheetBankPicker");
+    if (mainTab === "home") await renderHome();
+    else if (mainTab === "cards") await renderCardsTab();
+    else if (mainTab === "banks") await renderBanksTab();
+    toast("已切换当前科目");
+  }
+
+  function openBankActionsSheet(id) {
+    const b = banks.find((x) => x.id === id) || (currentBank && currentBank.id === id ? currentBank : null);
+    if (!b) return;
+    actionBankId = b.id;
+    const titleEl = document.getElementById("bankActionsTitle");
+    if (titleEl) titleEl.textContent = `${b.icon || "📘"} ${b.name}`;
+    const bodyEl = document.getElementById("bankActionsBody");
+    bodyEl.innerHTML = `<div class="action-sheet-list">
+      <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.openBank('${b.id}','chapters')"><span>进入科目大厅（按章刷 / 路线 / 统计）</span><span>›</span></button>
+      <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.openBankAndEnhance('${b.id}')"><span>✨ AI 满血加工 / 提示词接力</span><span>›</span></button>
+      <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.openBankManageQs('${b.id}')"><span>📋 题目管理 / 批量修题</span><span>›</span></button>
+      <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.openBankAppendImport('${b.id}')"><span>➕ 追加导入新题目</span><span>›</span></button>
+      <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.exportBankById('${b.id}','html')"><span>📤 导出独立单文件 HTML（发给同学）</span><span>›</span></button>
+      <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.exportBankById('${b.id}','json')"><span>📦 导出 JSON 题库包</span><span>›</span></button>
+      <button class="action-sheet-btn danger" onclick="App.closeSheet('sheetBankActions');App.deleteBankById('${b.id}')"><span>删除此题库</span><span>✕</span></button>
+    </div>`;
+    document.getElementById("sheetBankActions")?.classList.add("open");
+  }
+
+  function openCurrentBankActions() {
+    if (currentBank) openBankActionsSheet(currentBank.id);
+  }
+
+  async function openBankManageQs(id) {
+    await openBank(id, "chapters");
+    openManageQsModal();
+  }
+
+  async function openBankAppendImport(id) {
+    await openBank(id, "chapters");
+    openImportModal(true);
+  }
+
+  async function openPublicBanksSheet() {
+    const list = document.getElementById("publicBanksList");
+    list.innerHTML = `<div style="text-align:center;padding:24px;color:var(--muted)">⏳ 正在读取公共题库目录...</div>`;
+    document.getElementById("sheetPublicBanks")?.classList.add("open");
+    banks = await Store.listBanks();
+    const ownedIds = new Set(banks.map((b) => b.id));
+    publicCatalogCache = await Store.fetchPublicCatalog();
+    const entries = publicCatalogCache.banks || [];
+    if (!entries.length) {
+      list.innerHTML = `<div style="text-align:center;padding:24px;color:var(--muted)">当前离线或暂无公共题库，请直接点「+ 导入题库」使用自己的文件。</div>`;
+      return;
+    }
+
+    const unclaimedCnt = entries.filter((e) => !ownedIds.has(e.id)).length;
+    const rowsHtml = entries.map((item) => {
+      const owned = ownedIds.has(item.id);
+      return `<div class="pub-row">
+        <div class="pub-row-info">
+          <div class="pub-row-title">${esc(item.icon || "📘")} ${esc(item.name)}</div>
+          <div class="pub-row-meta">${item.count || ""} 题${item.desc ? " · " + esc(item.desc.slice(0, 26)) : ""}</div>
+        </div>
+        ${owned
+          ? `<button class="shell-chip" onclick="App.closeSheet('sheetPublicBanks');App.openBankPure('${item.id}')">✓ 去刷题</button>`
+          : `<button class="shell-chip primary" id="claimBtn_${item.id}" onclick="App.claimPublicBankUI('${item.id}')">+ 领取</button>`
+        }
+      </div>`;
+    }).join("");
+
+    const allBtnHtml = unclaimedCnt > 1
+      ? `<button class="btn" style="width:100%;margin-top:4px" onclick="App.claimAllPublicBanksUI()">一键领取全部剩余 ${unclaimedCnt} 科</button>`
+      : "";
+    list.innerHTML = rowsHtml + allBtnHtml;
+  }
+
+  async function claimPublicBankUI(bankId) {
+    const btn = document.getElementById("claimBtn_" + bankId);
+    if (btn) { btn.disabled = true; btn.textContent = "领取中..."; }
+    try {
+      const b = await Store.claimPublicBank(bankId);
+      setActiveBankId(b.id);
+      toast(`✅ 已领取《${b.name}》到我的题库！`);
+      await openPublicBanksSheet();
+      if (mainTab === "home") await renderHome();
+      if (mainTab === "banks") await renderBanksTab();
+    } catch (e) {
+      if (btn) { btn.disabled = false; btn.textContent = "+ 领取"; }
+      toast("❌ 领取失败：" + e.message, 3200);
+    }
+  }
+
+  async function claimAllPublicBanksUI() {
+    toast("⏳ 正在领取全部公共题库...");
+    const res = await Store.syncOfficialBanks(true);
+    banks = await Store.listBanks();
+    if (banks.length && !prefs.activeBankId) setActiveBankId(banks[0].id);
+    toast(`✅ 已领取 ${res.synced} 科公共题库！`);
+    await openPublicBanksSheet();
+    if (mainTab === "home") await renderHome();
+    if (mainTab === "banks") await renderBanksTab();
   }
 
   async function deleteBankById(id) {
-    const b = banks.find((x) => x.id === id);
+    const b = banks.find((x) => x.id === id) || (currentBank && currentBank.id === id ? currentBank : null);
     if (!b) return;
-    if (!confirm(`确定删除题库《${b.name}》及其本机刷题记录吗？（删除前建议先导出 JSON 备份）`)) return;
+    if (!confirm(`确定删除题库《${b.name}》及其本机刷题记录吗？（公共库后续可随时重新领取）`)) return;
     await Store.deleteBank(id);
+    if (prefs.activeBankId === id) {
+      prefs.activeBankId = "";
+      Store.savePrefs(prefs);
+    }
     toast("已删除题库：" + b.name);
-    await renderHome();
+    if (document.getElementById("viewHub").style.display !== "none") {
+      await switchMainTab("banks");
+    } else if (mainTab === "banks") {
+      await renderBanksTab();
+    } else {
+      await renderHome();
+    }
   }
 
   async function exportBankById(id, format) {
@@ -258,24 +713,30 @@
   }
 
   async function openBankPure(id) {
-    await openBank(id, "chapters");
-    enterPureQuiz();
+    await openBank(id, "chapters", { silentHub: true });
+    quizReturnTarget = "shell";
+    enterPureQuiz({ reset: true });
   }
 
   // ========= 科目大厅（Level 2） & 纯净刷题页（Level 3） =========
-  async function openBank(id, hubTab) {
+  async function openBank(id, hubTab, opts) {
     const b = await Store.getBank(id);
     if (!b) { toast("未找到该题库"); return; }
     currentBank = b;
+    setActiveBankId(b.id);
     progress = await Store.getProgress(b.id);
 
+    const silentHub = !!(opts && opts.silentHub);
     document.body.classList.remove("in-pure-quiz");
-    document.getElementById("viewHome").style.display = "none";
-    document.getElementById("viewQuizPure").style.display = "none";
-    document.getElementById("viewHub").style.display = "";
-    document.getElementById("btnBackHome").style.display = "";
-    document.getElementById("rankBadge").style.display = "";
-    document.getElementById("brandTitle").textContent = `${b.icon || "📘"} ${b.name}`;
+    if (!silentHub) {
+      document.getElementById("viewHome").style.display = "none";
+      document.getElementById("viewQuizPure").style.display = "none";
+      document.getElementById("viewHub").style.display = "";
+      const subTop = document.getElementById("subTopbar");
+      const subTitle = document.getElementById("subTopbarTitle");
+      if (subTop) subTop.style.display = "flex";
+      if (subTitle) subTitle.textContent = `${b.icon || "📘"} ${b.name}`;
+    }
 
     reciteMode = false;
     shuffleMode = false;
@@ -297,8 +758,10 @@
     updateBankToolbar();
     updateRankBadge();
     applyFilter();
-    switchHubTab(hubTab === "quiz" ? "chapters" : (hubTab || "chapters"));
-    window.scrollTo({ top: 0 });
+    if (!silentHub) {
+      switchHubTab(hubTab === "quiz" ? "chapters" : (hubTab || "chapters"));
+      window.scrollTo({ top: 0 });
+    }
   }
 
   function updateBankToolbar() {
@@ -357,12 +820,16 @@
   function openChapterPure(chapName) {
     resetFilters();
     document.getElementById("fChap").value = chapName;
+    quizReturnTarget = "hub";
     enterPureQuiz();
   }
 
   function enterPureQuiz(overrides) {
     if (!currentBank) return;
     const o = overrides || {};
+    if (document.getElementById("viewHub").style.display !== "none" && quizReturnTarget !== "shell") {
+      quizReturnTarget = "hub";
+    }
     if (o.reset) resetFilters();
     if (o.day !== undefined) document.getElementById("fDay").value = String(o.day);
     if (o.chapter !== undefined) document.getElementById("fChap").value = o.chapter;
@@ -397,6 +864,8 @@
     document.body.classList.add("in-pure-quiz");
     document.getElementById("viewHome").style.display = "none";
     document.getElementById("viewHub").style.display = "none";
+    const subTop = document.getElementById("subTopbar");
+    if (subTop) subTop.style.display = "none";
     document.getElementById("viewQuizPure").style.display = "flex";
     showJump = false;
     renderQuiz();
@@ -405,13 +874,21 @@
 
   function exitPureQuiz() {
     closeQuizSheet();
+    closeTutorSheet();
     document.body.classList.remove("in-pure-quiz");
     document.getElementById("viewQuizPure").style.display = "none";
-    document.getElementById("viewHub").style.display = "";
-    updateBankToolbar();
-    if (activeTabName === "plan") renderPlan();
-    if (activeTabName === "wrong") renderWrong();
-    window.scrollTo({ top: 0 });
+    if (quizReturnTarget === "hub" && currentBank) {
+      document.getElementById("viewHub").style.display = "";
+      const subTop = document.getElementById("subTopbar");
+      if (subTop) subTop.style.display = "flex";
+      updateBankToolbar();
+      if (activeTabName === "plan") renderPlan();
+      if (activeTabName === "wrong") renderWrong();
+      window.scrollTo({ top: 0 });
+    } else {
+      quizReturnTarget = "hub";
+      switchMainTab(mainTab || "home");
+    }
   }
 
   function openQuizSheet() {
@@ -464,7 +941,8 @@
   }
 
   function updateRankBadge() {
-    if (!currentBank || !progress) return;
+    const el = document.getElementById("rankBadge");
+    if (!el || !currentBank || !progress) return;
     const total = currentBank.questions.length;
     const ok = Object.values(progress.answers || {}).filter((x) => x.correct).length;
     const pct = total ? ok / total : 0;
@@ -473,7 +951,7 @@
     else if (pct >= 0.6 && ok >= 6) title = "高分稳过";
     else if (pct >= 0.3 && ok >= 3) title = "渐入佳境";
     const isNarrow = window.innerWidth <= 720;
-    document.getElementById("rankBadge").textContent = isNarrow
+    el.textContent = isNarrow
       ? `${ok}/${total}对` + ((progress.streak || 0) >= 3 ? ` 🔥${progress.streak}` : "")
       : `${title} · ${ok}/${total}对` + ((progress.streak || 0) >= 3 ? ` · 🔥${progress.streak}连击` : "");
   }
@@ -878,6 +1356,7 @@
     }
     const ok = q.ans ? (L === q.ans) : true;
     progress.answers[q.id] = { choice: L, correct: ok };
+    Store.bumpTodayCount();
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
@@ -901,6 +1380,7 @@
     const target = Parser.normalizeChoiceAns(q.ans);
     const ok = target ? (choice === target) : true;
     progress.answers[q.id] = { choice, correct: ok };
+    Store.bumpTodayCount();
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
@@ -932,6 +1412,7 @@
     }
     if (allMatch) {
       progress.answers[q.id] = { choice: inputs.join("；"), blankInputs: inputs, correct: true };
+      Store.bumpTodayCount();
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
       await saveProg();
@@ -958,6 +1439,7 @@
       userText: shortTxt,
       correct: ok
     };
+    Store.bumpTodayCount();
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
@@ -1589,6 +2071,10 @@
   }
 
   function switchHubTab(name) {
+    if (name === "cards") {
+      switchMainTab("cards");
+      return;
+    }
     activeTabName = name;
     const map = { chapters: "Chapters", plan: "Plan", cards: "Cards", wrong: "Wrong" };
     Object.entries(map).forEach(([k, suf]) => {
@@ -1598,7 +2084,6 @@
       if (t) t.classList.toggle("active", k === name);
     });
     if (name === "chapters") renderHubChapters();
-    if (name === "cards") renderFlashcard(false);
     if (name === "plan") renderPlan();
     if (name === "wrong") renderWrong();
   }
@@ -1756,20 +2241,23 @@
     const dismissed = localStorage.getItem(PWA_DISMISS_KEY) === "1";
 
     const updateInstallVisibility = () => {
+      const banner = document.getElementById("pwaBanner");
+      const topBtn = document.getElementById("btnInstallTop");
+      const sub = document.getElementById("pwaBannerSub");
       if (isStandalonePWA()) {
-        document.getElementById("pwaBanner").style.display = "none";
-        document.getElementById("btnInstallTop").style.display = "none";
+        if (banner) banner.style.display = "none";
+        if (topBtn) topBtn.style.display = "none";
         return;
       }
       const canShow = !!deferredInstallPrompt || isMobile;
-      document.getElementById("btnInstallTop").style.display = canShow ? "" : "none";
-      if (!dismissed && canShow) {
-        document.getElementById("pwaBanner").style.display = "";
-        if (isWeChat) {
-          document.getElementById("pwaBannerSub").textContent =
+      if (topBtn) topBtn.style.display = canShow ? "" : "none";
+      if (!dismissed && canShow && banner) {
+        banner.style.display = "";
+        if (isWeChat && sub) {
+          sub.textContent =
             "检测到正在微信内打开：建议点右上角「… → 在默认浏览器打开」后添加到桌面，体验如原生 App！";
-        } else if (isIOS) {
-          document.getElementById("pwaBannerSub").textContent =
+        } else if (isIOS && sub) {
+          sub.textContent =
             "iPhone / iPad 支持通过 Safari「添加到主屏幕」，全屏无地址栏且支持离线刷题。";
         }
       }
@@ -1783,8 +2271,10 @@
 
     window.addEventListener("appinstalled", () => {
       deferredInstallPrompt = null;
-      document.getElementById("pwaBanner").style.display = "none";
-      document.getElementById("btnInstallTop").style.display = "none";
+      const banner = document.getElementById("pwaBanner");
+      const topBtn = document.getElementById("btnInstallTop");
+      if (banner) banner.style.display = "none";
+      if (topBtn) topBtn.style.display = "none";
       toast("🎉 已添加到桌面，以后点图标即可全屏离线开刷！");
     });
 
@@ -1871,7 +2361,8 @@
 
   function dismissPWABanner() {
     try { localStorage.setItem(PWA_DISMISS_KEY, "1"); } catch (e) {}
-    document.getElementById("pwaBanner").style.display = "none";
+    const b = document.getElementById("pwaBanner");
+    if (b) b.style.display = "none";
   }
 
   // ========= v2.1 可视化修题编辑器 & 题目管理器 =========
@@ -2508,11 +2999,14 @@ D. 芽孢
     });
 
     closeModal("modalImport");
-    await openBank(bank.id, "quiz");
-    toast(`🎉 成功导入《${bank.name}》（共 ${questions.length} 题）！`);
+    setActiveBankId(bank.id);
     if (openAIAfter) {
+      await openBank(bank.id, "chapters");
       openEnhanceModal();
+    } else {
+      await openBankPure(bank.id);
     }
+    toast(`🎉 成功导入《${bank.name}》（共 ${questions.length} 题）！`);
   }
 
   // ========= 弹窗 2：AI 满血加工 / 零 Key 接力 =========
@@ -2790,11 +3284,15 @@ D. 芽孢
     bindGlobalEvents();
     initPWA();
     await Store.ensureSeedData();
-    await renderHome();
+    await switchMainTab("home");
   }
 
   global.App = {
-    setTheme, stepFont, setExactFont, goHome, openBank, openBankPure, openBankAndEnhance,
+    setTheme, cycleTheme, stepFont, setExactFont, goHome, exitHub, switchMainTab, closeSheet,
+    homeQuickStart, openExamDateSheet, setQuickExamDays, saveExamDate, clearExamDate,
+    openBankPickerSheet, selectActiveBank, openBankActionsSheet, openCurrentBankActions,
+    openBankManageQs, openBankAppendImport, openPublicBanksSheet, claimPublicBankUI, claimAllPublicBanksUI,
+    openBank, openBankPure, openBankAndEnhance,
     switchHubTab, switchTab, syncHubFilterCount, openChapterPure,
     enterPureQuiz, exitPureQuiz, openQuizSheet, closeQuizSheet,
     toggleCurrentStar, editCurrentQuestion, copyCurrentAskAI, redoCurrentQuestion,

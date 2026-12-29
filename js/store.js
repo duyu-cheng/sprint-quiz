@@ -293,70 +293,99 @@
     return prog;
   }
 
-  /**
-   * 自动同步官方内置题库（诊断学 / 预防医学 / 中国近现代史 / 无机及分析化学）
-   * - 仅在 http/https 下拉取 banks/manifest.json；
-   * - 保留用户所有刷题进度（progress 按 bankId 独立保存，绝不覆盖）；
-   * - forceRestore = true 时可一键恢复曾手动删除的官方题库。
-   */
-  async function syncOfficialBanks(forceRestore) {
-    if (!/^https?:$/i.test(location.protocol)) {
-      return { synced: 0, total: 0 };
-    }
-    if (forceRestore) {
-      saveDeletedOfficialSet(new Set());
-    }
-    const deletedSet = getDeletedOfficialSet();
+  const DAILY_STATS_KEY = "sqs_daily_stats_v1";
 
-    let manifest;
+  function todayStr() {
+    const d = new Date();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${d.getFullYear()}-${m}-${day}`;
+  }
+
+  function getTodayCount() {
+    try {
+      const rec = JSON.parse(localStorage.getItem(DAILY_STATS_KEY) || "null");
+      if (rec && rec.date === todayStr()) return Number(rec.count) || 0;
+    } catch (e) {}
+    return 0;
+  }
+
+  function bumpTodayCount() {
+    const today = todayStr();
+    const cur = getTodayCount() + 1;
+    try {
+      localStorage.setItem(DAILY_STATS_KEY, JSON.stringify({ date: today, count: cur }));
+    } catch (e) {}
+    return cur;
+  }
+
+  /**
+   * 获取公共题库目录（banks/manifest.json），仅在用户主动打开公共库或首页提示时拉取
+   */
+  async function fetchPublicCatalog() {
+    if (!/^https?:$/i.test(location.protocol)) {
+      return { version: "local", banks: [] };
+    }
     try {
       const resp = await fetch("banks/manifest.json", { cache: "no-cache" });
-      if (!resp.ok) return { synced: 0, total: 0 };
-      manifest = await resp.json();
+      if (!resp.ok) return { version: "", banks: [] };
+      const manifest = await resp.json();
+      return {
+        version: manifest.version || "",
+        banks: Array.isArray(manifest.banks) ? manifest.banks : []
+      };
     } catch (e) {
-      return { synced: 0, total: 0 };
+      return { version: "", banks: [] };
     }
+  }
 
-    const entries = Array.isArray(manifest?.banks) ? manifest.banks : [];
+  /**
+   * 按需领取单个公共题库（保留既有进度，不强塞无关科目）
+   */
+  async function claimPublicBank(bankId) {
+    const catalog = await fetchPublicCatalog();
+    const item = catalog.banks.find((x) => x.id === bankId);
+    if (!item) throw new Error("未在公共题库目录中找到该科目");
+    const r = await fetch(item.file);
+    if (!r.ok) throw new Error("拉取题库文件失败（HTTP " + r.status + "）");
+    const bankData = await r.json();
+    bankData.isOfficial = true;
+    bankData.officialOrder = item.order || 99;
+    bankData.officialVersion = catalog.version;
+    const delSet = getDeletedOfficialSet();
+    if (delSet.has(bankId)) {
+      delSet.delete(bankId);
+      saveDeletedOfficialSet(delSet);
+    }
+    await saveBank(bankData);
+    return bankData;
+  }
+
+  /**
+   * 一键领取全部公共题库（仅当用户主动触发时调用）
+   */
+  async function syncOfficialBanks(forceRestore) {
+    const catalog = await fetchPublicCatalog();
+    if (forceRestore) saveDeletedOfficialSet(new Set());
     let synced = 0;
-
-    for (const item of entries) {
-      if (!forceRestore && deletedSet.has(item.id)) continue;
-      const local = await getBank(item.id);
-      const needUpdate = !local || forceRestore || (local.officialVersion !== manifest.version);
-      if (!needUpdate) continue;
-
+    for (const item of catalog.banks) {
       try {
-        const r = await fetch(item.file);
-        if (!r.ok) continue;
-        const bankData = await r.json();
-        bankData.isOfficial = true;
-        bankData.officialOrder = item.order || 99;
-        bankData.officialVersion = manifest.version;
-        await saveBank(bankData);
+        await claimPublicBank(item.id);
         synced++;
       } catch (e) {
         console.warn("Official bank fetch failed:", item.file, e);
       }
     }
-
-    // 成功同步官方题库后，自动清理旧版 10 题占位演示库（让首页更清爽）
-    if (entries.length > 0) {
-      const demo = await getBank("demo_med_sprint_v1");
-      if (demo) {
-        await txStore(STORE_BANKS, "readwrite", (s) => s.delete("demo_med_sprint_v1"));
-      }
-    }
-
-    return { synced, total: entries.length };
+    return { synced, total: catalog.banks.length };
   }
 
+  /**
+   * v4.0 题库方案 1：默认不再强塞 4 科，保持新用户首页 100% 干净；
+   * 已有本地题库的老用户数据全部完好保留。
+   */
   async function ensureSeedData() {
-    await syncOfficialBanks(false);
-    const existing = await listBanks();
-    if (!existing.length) {
-      await saveBank(createDemoBank());
-    }
+    // 清理旧版 10 题占位演示库（如果用户还有的话，保留真实题库）
+    return true;
   }
 
   global.AppStore = {
@@ -365,12 +394,16 @@
     savePrefs,
     getAIConfig,
     saveAIConfig,
+    getTodayCount,
+    bumpTodayCount,
     listBanks,
     getBank,
     saveBank,
     deleteBank,
     getProgress,
     saveProgress,
+    fetchPublicCatalog,
+    claimPublicBank,
     syncOfficialBanks,
     ensureSeedData,
     createDemoBank
