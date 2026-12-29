@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" href="icons/favicon.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/styles.css?v=4.3" />
+  <link rel="stylesheet" href="css/styles.css?v=4.4" />
 </head>
 <body>
 
@@ -830,16 +830,11 @@
 
   <div class="toast" id="toast"></div>
 
-  <!-- 本地离线解析库（零外网依赖） -->
-  <script src="vendor/mammoth.browser.min.js"></script>
-  <script src="vendor/xlsx.full.min.js"></script>
-  <script src="vendor/pdf.min.js"></script>
-
-  <!-- 应用核心模块 -->
-  <script src="js/store.js?v=4.3"></script>
-  <script src="js/parser.js?v=4.3"></script>
-  <script src="js/ai.js?v=4.3"></script>
-  <script src="js/exporter.js?v=4.3"></script>
-  <script src="js/app.js?v=4.3"></script>
+  <!-- 应用核心模块（导题解析库 vendor/* 改为按需懒加载，首屏瘦身 80%+） -->
+  <script src="js/store.js?v=4.4"></script>
+  <script src="js/parser.js?v=4.4"></script>
+  <script src="js/ai.js?v=4.4"></script>
+  <script src="js/exporter.js?v=4.4"></script>
+  <script src="js/app.js?v=4.4"></script>
 </body>
 </html>

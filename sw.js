@@ -1,37 +1,31 @@
 /**
- * sw.js - PWA 离线缓存服务（v2.0）
+ * sw.js - PWA 极速秒开离线缓存服务（v4.4）
  * 策略：
- * - 核心 HTML / CSS / JS 采用 Network-First（联网永远秒同步最新迭代，断网无缝走离线缓存）
- * - 大体积离线解析库 vendor/* 与图标采用 Cache-First（加载飞快、零重复耗流量）
+ * - 核心 HTML / CSS / JS 采用 Stale-While-Revalidate：每次打开 0.1s 秒读本机缓存，同时后台静默拉取新版
+ * - 大体积离线解析库 vendor/* 不在首屏预下载，按需导题时懒加载并永久缓存（首屏瘦身 80%+）
+ * - 图标与题库数据采用 Cache-First（断网/电梯/地铁也能秒开刷题）
  */
-const CACHE_NAME = "nuan-deng-v4.3";
+const CACHE_NAME = "nuan-deng-v4.4";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./css/styles.css?v=4.3",
-  "./js/store.js?v=4.3",
-  "./js/parser.js?v=4.3",
-  "./js/ai.js?v=4.3",
-  "./js/exporter.js?v=4.3",
-  "./js/app.js?v=4.3",
+  "./css/styles.css?v=4.4",
+  "./js/store.js?v=4.4",
+  "./js/parser.js?v=4.4",
+  "./js/ai.js?v=4.4",
+  "./js/exporter.js?v=4.4",
+  "./js/app.js?v=4.4",
   "./icons/favicon.png",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./banks/manifest.json"
-];
-
-const VENDOR_ASSETS = [
-  "./vendor/mammoth.browser.min.js",
-  "./vendor/xlsx.full.min.js",
-  "./vendor/pdf.min.js",
-  "./vendor/pdf.worker.min.js"
+  "./icons/icon-192.png"
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll([...CORE_ASSETS, ...VENDOR_ASSETS])).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(CORE_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -51,12 +45,14 @@ self.addEventListener("fetch", (event) => {
   // 不拦截外部 AI API 请求
   if (url.origin !== self.location.origin) return;
 
-  const isVendorOrIcon =
+  const isStaticAsset =
     url.pathname.includes("/vendor/") ||
     url.pathname.includes("/icons/") ||
-    url.pathname.includes("/images/");
+    url.pathname.includes("/images/") ||
+    (url.pathname.includes("/banks/") && !url.pathname.endsWith("manifest.json"));
 
-  if (isVendorOrIcon) {
+  // 大体积懒加载库、图标与题库包：Cache-First（命中即 0ms 返回）
+  if (isStaticAsset) {
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
@@ -72,16 +68,25 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 核心页面与脚本：优先走网络拿到最新代码，离线时自动回退缓存
+  // 核心页面、脚本与目录：Stale-While-Revalidate（有缓存立即秒开，后台静默刷新）
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(req, { ignoreSearch: req.mode === "navigate" }).then((cached) => {
+        const netPromise = fetch(req)
+          .then((res) => {
+            if (res && res.ok) {
+              cache.put(req, res.clone());
+            }
+            return res;
+          })
+          .catch(() => null);
+
+        if (cached) {
+          event.waitUntil(netPromise);
+          return cached;
         }
-        return res;
+        return netPromise.then((res) => res || cache.match("./index.html"));
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match("./index.html")))
+    )
   );
 });

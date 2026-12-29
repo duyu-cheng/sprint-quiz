@@ -319,23 +319,38 @@
     return cur;
   }
 
+  const PUBLIC_CATALOG_KEY = "sqs_public_catalog_v1";
+
+  function getCachedPublicCatalog() {
+    try {
+      const raw = localStorage.getItem(PUBLIC_CATALOG_KEY);
+      if (raw) {
+        const obj = JSON.parse(raw);
+        if (obj && Array.isArray(obj.banks)) return obj;
+      }
+    } catch (e) {}
+    return { version: "", banks: [] };
+  }
+
   /**
-   * 获取公共题库目录（banks/manifest.json），仅在用户主动打开公共库或首页提示时拉取
+   * 获取公共题库目录（banks/manifest.json），结果自动缓存到本机，首屏 0ms 秒读
    */
   async function fetchPublicCatalog() {
     if (!/^https?:$/i.test(location.protocol)) {
       return { version: "local", banks: [] };
     }
     try {
-      const resp = await fetch("banks/manifest.json", { cache: "no-cache" });
-      if (!resp.ok) return { version: "", banks: [] };
+      const resp = await fetch("banks/manifest.json");
+      if (!resp.ok) return getCachedPublicCatalog();
       const manifest = await resp.json();
-      return {
+      const data = {
         version: manifest.version || "",
         banks: Array.isArray(manifest.banks) ? manifest.banks : []
       };
+      try { localStorage.setItem(PUBLIC_CATALOG_KEY, JSON.stringify(data)); } catch (e) {}
+      return data;
     } catch (e) {
-      return { version: "", banks: [] };
+      return getCachedPublicCatalog();
     }
   }
 
@@ -402,6 +417,7 @@
     deleteBank,
     getProgress,
     saveProgress,
+    getCachedPublicCatalog,
     fetchPublicCatalog,
     claimPublicBank,
     syncOfficialBanks,

@@ -5,6 +5,48 @@
  * 题型支持：单选(single/case/b1)、多选(multi)、判断(judge)、填空(blank)、简答/名词解释(short)。
  */
 (function (global) {
+  // 按需懒加载大体积解析库（首屏零负担，导题时秒拉并由 SW 永久缓存）
+  const _vendorPromises = {};
+  function loadScriptOnce(src) {
+    if (_vendorPromises[src]) return _vendorPromises[src];
+    if (typeof document === "undefined") {
+      return Promise.reject(new Error("当前环境无法动态加载脚本：" + src));
+    }
+    _vendorPromises[src] = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => {
+        delete _vendorPromises[src];
+        reject(new Error("加载解析组件失败，请检查网络后重试：" + src));
+      };
+      document.head.appendChild(s);
+    });
+    return _vendorPromises[src];
+  }
+
+  async function ensureVendorLib(kind) {
+    if (kind === "xlsx") {
+      if (!global.XLSX) await loadScriptOnce("vendor/xlsx.full.min.js");
+      if (!global.XLSX) throw new Error("未加载 Excel / Word 解析库 (xlsx.full.min.js)");
+      return global.XLSX;
+    }
+    if (kind === "mammoth") {
+      if (!global.mammoth) await loadScriptOnce("vendor/mammoth.browser.min.js");
+      if (!global.mammoth) throw new Error("未加载 Word 解析库 (mammoth.browser.min.js)");
+      return global.mammoth;
+    }
+    if (kind === "pdf") {
+      if (!global.pdfjsLib) await loadScriptOnce("vendor/pdf.min.js");
+      if (!global.pdfjsLib) throw new Error("未加载 PDF 解析库 (pdf.min.js)");
+      if (!global.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+        global.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+      }
+      return global.pdfjsLib;
+    }
+  }
+
   const TYPE_LABELS = {
     single: "单选题",
     multi: "多选题",
@@ -780,7 +822,7 @@
 
     // 3. Excel / CSV 文件
     if (["xlsx", "xls", "csv"].includes(ext)) {
-      if (!global.XLSX) throw new Error("未加载 Excel 解析库 (xlsx.full.min.js)");
+      await ensureVendorLib("xlsx");
       const buf = await file.arrayBuffer();
       const wb = global.XLSX.read(buf, { type: "array" });
       let allQuestions = [];
@@ -801,7 +843,7 @@
 
     // 4. Word (.docx) 文件（支持段落 + Word表格双模式自动择优）
     if (ext === "docx") {
-      if (!global.mammoth) throw new Error("未加载 Word 解析库 (mammoth.browser.min.js)");
+      await ensureVendorLib("mammoth");
       const buf = await file.arrayBuffer();
       const [rawRes, htmlRes] = await Promise.all([
         global.mammoth.extractRawText({ arrayBuffer: buf }),
@@ -839,7 +881,7 @@
 
       // 情况 1：实为 .docx 改后缀的 .doc
       if (isZip) {
-        if (!global.mammoth) throw new Error("未加载 Word 解析库 (mammoth.browser.min.js)");
+        await ensureVendorLib("mammoth");
         const rawRes = await global.mammoth.extractRawText({ arrayBuffer: buf });
         const rawText = normalizeFullWidth(rawRes.value || "");
         const res = parsePlainText(rawText, opts);
@@ -848,6 +890,7 @@
 
       // 情况 2：真正的 Word 97-2003 二进制 OLE2 .doc（利用内置 XLSX.CFB 纯前端读取 Piece Table）
       if (isOle2) {
+        await ensureVendorLib("xlsx");
         const rawText = normalizeFullWidth(extractBinaryDocText(u8));
         const res = parsePlainText(rawText, opts);
         return buildParseResult(res.questions, [], [], rawText, opts);
@@ -878,10 +921,7 @@
 
     // 5. PDF (.pdf) 文件（按 Y 坐标精准还原换行 + 扫描版检测）
     if (ext === "pdf") {
-      if (!global.pdfjsLib) throw new Error("未加载 PDF 解析库 (pdf.min.js)");
-      if (!global.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-        global.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
-      }
+      await ensureVendorLib("pdf");
       const buf = await file.arrayBuffer();
       const pdf = await global.pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
       const pageTexts = [];
@@ -1075,6 +1115,7 @@
 
   global.AppParser = {
     TYPE_LABELS,
+    ensureVendorLib,
     parseFile,
     parsePlainText,
     parseJSONText,

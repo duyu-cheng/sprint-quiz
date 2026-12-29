@@ -259,9 +259,39 @@
     toast("已清除倒计时");
   }
 
+  let _catalogRefreshStarted = false;
+  function updatePublicCatalogBadges(catalog) {
+    const ownedIds = new Set(banks.map((b) => b.id));
+    const unclaimed = (catalog.banks || []).filter((x) => !ownedIds.has(x.id));
+    const pubBtn = document.getElementById("btnOpenPublicLib");
+    if (pubBtn) pubBtn.textContent = unclaimed.length ? `公共库 (${unclaimed.length})` : "公共库";
+    const pubStrip = document.getElementById("homePublicStrip");
+    const pubStripTxt = document.getElementById("homePublicStripTxt");
+    if (pubStrip) {
+      if (unclaimed.length > 0) {
+        pubStrip.style.display = "";
+        if (pubStripTxt) pubStripTxt.textContent = `公共题库还有 ${unclaimed.length} 科热门期末题可按需领取`;
+      } else {
+        pubStrip.style.display = "none";
+      }
+    }
+    const pubEl = document.getElementById("mePubCnt");
+    if (pubEl) pubEl.textContent = unclaimed.length ? `还有 ${unclaimed.length} 科可领` : "已全部领取";
+  }
+
   async function ensurePublicCatalog() {
     if (!publicCatalogCache) {
-      publicCatalogCache = await Store.fetchPublicCatalog();
+      publicCatalogCache = Store.getCachedPublicCatalog();
+    }
+    // 后台静默刷新最新公共题库清单，绝不阻塞首屏渲染
+    if (!_catalogRefreshStarted) {
+      _catalogRefreshStarted = true;
+      Store.fetchPublicCatalog().then((fresh) => {
+        if (fresh && Array.isArray(fresh.banks)) {
+          publicCatalogCache = fresh;
+          updatePublicCatalogBadges(fresh);
+        }
+      }).catch(() => {});
     }
     return publicCatalogCache;
   }
@@ -2325,7 +2355,18 @@
   function initPWA() {
     // 1. 注册 Service Worker（仅在 http/https 下注册，避免 file:// 双击报错）
     if ("serviceWorker" in navigator && /^https?:$/i.test(location.protocol)) {
-      navigator.serviceWorker.register("sw.js").catch((err) => {
+      const hadController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.register("sw.js").then((reg) => {
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed" && hadController) {
+              toast("✨ 暖灯已在后台同步最新版，下次打开自动生效", 2800);
+            }
+          });
+        });
+      }).catch((err) => {
         console.warn("SW register skipped:", err);
       });
     }

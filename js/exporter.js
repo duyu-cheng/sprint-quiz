@@ -40,7 +40,15 @@
     triggerDownload(blob, safeFilename(bank.name) + "-题库包.json");
   }
 
-  function downloadExcelTemplate() {
+  async function downloadExcelTemplate() {
+    if (!global.XLSX && global.AppParser && global.AppParser.ensureVendorLib) {
+      try {
+        await global.AppParser.ensureVendorLib("xlsx");
+      } catch (e) {
+        alert("Excel 组件加载失败，请检查网络后重试：" + e.message);
+        return;
+      }
+    }
     if (!global.XLSX) {
       alert("Excel 组件未加载，请检查 vendor/xlsx.full.min.js");
       return;
