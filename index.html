@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>暖灯 · 护眼刷题与 AI 题眼闪卡</title>
   <meta name="description" content="暖灯：护眼极简通用大学生刷题 App，支持 Word / PDF / Excel / TXT / HTML 万能导题，4 格 AI 秒懂精讲、同考点变式自测、追问 AI 老师与高频闪卡。" />
   <meta name="theme-color" id="metaThemeColor" content="#F5F0E6" />
@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" href="icons/favicon.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/styles.css?v=4.2" />
+  <link rel="stylesheet" href="css/styles.css?v=4.3" />
 </head>
 <body>
 
@@ -190,11 +190,11 @@
     <!-- 科目总览与主入口卡片 -->
     <section class="hub-hero-card">
       <div class="hub-hero-top">
-        <div>
+        <div style="min-width:0;flex:1">
           <div class="hub-kicker" id="hubMetaLine">共 0 题 · 0 闪卡</div>
           <h2 class="hub-title" id="hubTitle">科目名称</h2>
         </div>
-        <button class="btn primary" onclick="App.enterPureQuiz()">继续刷题 →</button>
+        <button class="btn primary" style="flex-shrink:0" onclick="App.enterPureQuiz()">继续刷题 →</button>
       </div>
       <div class="hub-prog-row">
         <div class="progress-line" style="flex:1;margin:0"><div class="progress-fill" id="hubProgFill" style="width:0%"></div></div>
@@ -448,120 +448,133 @@
     </div>
   </div>
 
-  <!-- 弹窗 2：AI 满血加工 / 零 Key 提示词接力中心 -->
+  <!-- 弹窗 2：AI 满血加工 / 零 Key 提示词接力中心（v4.3 极简两步卡 + 折叠高级选项） -->
   <div class="modal-backdrop" id="modalAI">
-    <div class="modal">
+    <div class="modal ai-modal">
       <div class="modal-head">
-        <h3>✨ AI 满血加工中心（一键生成题眼 · 秒选 · 闪卡 · 冲刺路线）</h3>
+        <h3>✨ AI 满血加工</h3>
         <button class="modal-close" onclick="App.closeModal('modalAI')">✕</button>
       </div>
       <div class="modal-body">
-        <div class="seg-tabs">
-          <button class="seg-tab active" id="aiTabByok" onclick="App.switchAIMode('byok')">⚡ 自带 Key 全自动加工</button>
-          <button class="seg-tab" id="aiTabRelay" onclick="App.switchAIMode('relay')">📋 零 Key 免费提示词接力</button>
-        </div>
+        <div class="ai-status-pill" id="byokStatusBanner"></div>
 
-        <!-- 模式 1：BYOK 全自动 -->
-        <div id="aiModeByok">
-          <div class="preview-box" style="margin-bottom:12px" id="byokStatusBanner"></div>
-
-          <div class="check-list">
-            <label class="check-item">
-              <input type="checkbox" id="chkEnrichQ" checked />
-              <div>
-                <strong>🎯 批量生成每题「题眼 + 一句话秒选」&amp; 自动章节/错标核查</strong>
-                <div style="font-size:0.8rem;color:var(--muted)">若原题缺答案也会自动补全；每批完成自动断点保存，中途暂停不丢进度。</div>
-              </div>
-            </label>
-            <label class="check-item">
-              <input type="checkbox" id="chkOnlyMissing" checked />
-              <div>
-                <strong>省钱选项：仅加工还缺题眼/解析的题目</strong>
-                <div style="font-size:0.8rem;color:var(--muted)">跳过已经生成过题眼的题目，避免重复消耗 Token。</div>
-              </div>
-            </label>
-            <label class="check-item">
-              <input type="checkbox" id="chkGenCards" checked />
-              <div>
-                <strong>⚡ 自动提炼高频题眼 / 口诀闪卡</strong>
-                <div style="font-size:0.8rem;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:3px">
-                  建议数量：
-                  <select id="aiCardCount" style="padding:2px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)">
-                    <option value="15">15 张（精简）</option>
-                    <option value="25" selected>25 张（推荐）</option>
-                    <option value="40">40 张（大题库）</option>
-                  </select>
-                </div>
-              </div>
-            </label>
-            <label class="check-item">
-              <input type="checkbox" id="chkGenPlan" checked />
-              <div>
-                <strong>📅 智能定制 N 天冲刺路线（按考点轻重自动分天）</strong>
-                <div style="font-size:0.8rem;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:3px">
-                  冲刺天数：
-                  <select id="aiPlanDays" style="padding:2px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)">
-                    <option value="3">3 天</option>
-                    <option value="5">5 天</option>
-                    <option value="7" selected>7 天</option>
-                    <option value="10">10 天</option>
-                    <option value="14">14 天</option>
-                  </select>
-                </div>
-              </div>
-            </label>
-            <label class="check-item">
-              <input type="checkbox" id="chkFastBatchModel" />
-              <div style="flex:1">
-                <strong>🚀 双模型加速省钱：批量时临时换用极速模型</strong>
-                <div style="font-size:0.8rem;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap">
-                  <span>批量模型名：</span>
-                  <input type="text" id="aiBatchModelInp" placeholder="如 qwen-flash" style="width:150px;padding:3px 8px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:0.8rem" />
-                  <span>（单题精讲与追问仍用主模型）</span>
-                </div>
-              </div>
-            </label>
-          </div>
-
-          <div class="ai-progress-box" id="aiProgressBox" style="display:none;margin-top:12px">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-              <strong id="aiProgressText">准备中...</strong>
-              <span id="aiProgressPct">0%</span>
+        <!-- 极简两步大按钮卡（打开即可一键开跑，零滑动） -->
+        <div class="ai-mode-grid" id="aiModeGrid">
+          <button type="button" class="ai-mode-card warm" id="btnFastAI" onclick="App.startFastEnhance()">
+            <div class="ai-mode-head">
+              <span class="ai-mode-title">⚡ 10秒极速开刷</span>
+              <span class="ai-mode-badge warm">推荐先点</span>
             </div>
-            <div class="progress-line" style="margin-bottom:0"><div class="progress-fill" id="aiProgressBar" style="width:0%"></div></div>
-          </div>
+            <div class="ai-mode-desc">先出高频闪卡 + 冲刺路线，立刻进考场刷题，遇到不会再单题 AI 精讲。</div>
+          </button>
 
-          <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn accent" id="btnFastAI" onclick="App.startFastEnhance()">⚡ 10秒极速开刷（先出闪卡+路线）</button>
-            <button class="btn primary" id="btnStartAI" onclick="App.startBatchEnhance()">🚀 4路并发全库满血加工</button>
-            <button class="btn err" id="btnStopAI" style="display:none" onclick="App.stopBatchEnhance()">⏹ 暂停任务（已保存）</button>
-            <button class="btn" onclick="App.openAICfgModal()">⚙️ 修改 API Key</button>
+          <button type="button" class="ai-mode-card primary" id="btnStartAI" onclick="App.startBatchEnhance()">
+            <div class="ai-mode-head">
+              <span class="ai-mode-title">🚀 4路并发全库加工</span>
+              <span class="ai-mode-badge primary">断点续跑</span>
+            </div>
+            <div class="ai-mode-desc">批量生成全库「题眼 + 一句话秒选」及闪卡路线，中途暂停自动保存。</div>
+          </button>
+        </div>
+
+        <div class="ai-progress-box" id="aiProgressBox" style="display:none">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <strong id="aiProgressText" style="font-size:0.86rem">准备中...</strong>
+            <span id="aiProgressPct" style="font-size:0.82rem;font-weight:700;color:var(--primary)">0%</span>
+          </div>
+          <div class="progress-line" style="margin-bottom:0"><div class="progress-fill" id="aiProgressBar" style="width:0%"></div></div>
+          <div style="margin-top:10px;display:flex;justify-content:flex-end">
+            <button class="btn sm err" id="btnStopAI" style="display:none" onclick="App.stopBatchEnhance()">⏹ 暂停任务（已保存进度）</button>
           </div>
         </div>
 
-        <!-- 模式 2：零 Key 提示词接力 -->
-        <div id="aiModeRelay" style="display:none">
-          <div class="preview-box" style="margin-bottom:12px">
-            <strong>💡 完全免费玩法（无需任何 API Key）：</strong>
-            <div style="font-size:0.83rem;color:var(--muted);margin-top:4px">
-              第 1 步：选一批题目点「一键复制加工提示词」，粘贴发给免费网页版 <strong>DeepSeek / 豆包 / Kimi / Gemini</strong>；<br/>
-              第 2 步：把 AI 回复的 JSON 代码块粘到下方框里点「合并入库」，立刻获得同款题眼 + 闪卡 + 路线！
+        <!-- 默认折叠的高级选项（双模型 / 闪卡数 / 冲刺天数 / 零Key免费接力） -->
+        <details class="ai-adv-details" id="aiAdvDetails">
+          <summary class="ai-adv-summary">
+            <span>⚙️ 高级选项 · 双模型省钱 / 闪卡数 / 零Key接力</span>
+            <span class="ai-adv-arrow">▾</span>
+          </summary>
+          <div class="ai-adv-body">
+            <div class="seg-tabs" style="margin-bottom:10px">
+              <button class="seg-tab active" id="aiTabByok" onclick="App.switchAIMode('byok')">⚡ 批量参数</button>
+              <button class="seg-tab" id="aiTabRelay" onclick="App.switchAIMode('relay')">📋 零 Key 免费接力</button>
+            </div>
+
+            <!-- 模式 1：BYOK 参数 -->
+            <div id="aiModeByok">
+              <div class="check-list compact">
+                <label class="check-item">
+                  <input type="checkbox" id="chkFastBatchModel" />
+                  <div style="flex:1;min-width:0">
+                    <strong>🚀 双模型省钱加速</strong>
+                    <div style="font-size:0.78rem;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:3px;flex-wrap:wrap">
+                      <span>批量用</span>
+                      <input type="text" id="aiBatchModelInp" placeholder="如 qwen-flash" style="width:128px;padding:2px 8px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:0.78rem" />
+                      <span>（单题精讲仍用主模型）</span>
+                    </div>
+                  </div>
+                </label>
+                <label class="check-item">
+                  <input type="checkbox" id="chkEnrichQ" checked />
+                  <div>
+                    <strong>🎯 批量生成题眼 + 秒选 &amp; 补全答案</strong>
+                  </div>
+                </label>
+                <label class="check-item">
+                  <input type="checkbox" id="chkOnlyMissing" checked />
+                  <div>
+                    <strong>💰 省钱跳过：仅加工还缺题眼的题目</strong>
+                  </div>
+                </label>
+                <label class="check-item">
+                  <input type="checkbox" id="chkGenCards" checked />
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1;flex-wrap:wrap">
+                    <strong>⚡ 提炼高频闪卡</strong>
+                    <select id="aiCardCount" style="padding:2px 7px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:0.78rem">
+                      <option value="15">15 张（精简）</option>
+                      <option value="25" selected>25 张（推荐）</option>
+                      <option value="40">40 张（大题库）</option>
+                    </select>
+                  </div>
+                </label>
+                <label class="check-item">
+                  <input type="checkbox" id="chkGenPlan" checked />
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex:1;flex-wrap:wrap">
+                    <strong>📅 定制冲刺路线</strong>
+                    <select id="aiPlanDays" style="padding:2px 7px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:0.78rem">
+                      <option value="3">3 天</option>
+                      <option value="5">5 天</option>
+                      <option value="7" selected>7 天</option>
+                      <option value="10">10 天</option>
+                      <option value="14">14 天</option>
+                    </select>
+                  </div>
+                </label>
+              </div>
+            </div>
+
+            <!-- 模式 2：零 Key 提示词接力 -->
+            <div id="aiModeRelay" style="display:none">
+              <div class="preview-box" style="margin-bottom:10px;font-size:0.8rem">
+                <strong>💡 免费玩法（无需 API Key）：</strong>复制提示词发给 DeepSeek / 豆包 / Kimi，把返回的 JSON 粘回下方即可合并入库。
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px">
+                <select id="relayChunkSel" style="padding:6px 9px;border-radius:9px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:0.82rem;max-width:100%"></select>
+                <label style="font-size:0.8rem;display:flex;align-items:center;gap:5px">
+                  <input type="checkbox" id="relayIncludeMeta" checked /> 顺带生成闪卡 &amp; 路线
+                </label>
+                <button class="btn primary sm" onclick="App.copyRelayPrompt()">📋 复制本批提示词</button>
+              </div>
+              <textarea class="text-area" id="relayPasteJSON" rows="5" placeholder="把 DeepSeek / 豆包 / Kimi 回复的 JSON 粘贴到这里..."></textarea>
+              <div style="margin-top:8px;display:flex;gap:8px">
+                <button class="btn accent sm" style="width:100%" onclick="App.applyRelayJSON()">✨ 一键合并 AI 结果进当前题库</button>
+              </div>
             </div>
           </div>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
-            <select id="relayChunkSel" style="padding:7px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:0.85rem"></select>
-            <label style="font-size:0.83rem;display:flex;align-items:center;gap:5px">
-              <input type="checkbox" id="relayIncludeMeta" checked /> 顺带生成闪卡 &amp; 冲刺路线
-            </label>
-            <button class="btn primary sm" onclick="App.copyRelayPrompt()">📋 一键复制本批提示词</button>
-          </div>
-          <textarea class="text-area" id="relayPasteJSON" rows="6" placeholder="把 DeepSeek / 豆包 / Kimi 回复的 JSON 粘贴到这里..."></textarea>
-          <div style="margin-top:10px;display:flex;gap:8px">
-            <button class="btn accent" onclick="App.applyRelayJSON()">✨ 一键合并 AI 结果进当前题库</button>
-          </div>
-        </div>
+        </details>
       </div>
       <div class="modal-foot">
+        <button class="btn" onclick="App.openAICfgModal()">⚙️ 配置 API Key</button>
         <button class="btn" onclick="App.closeModal('modalAI')">关闭</button>
       </div>
     </div>
@@ -569,9 +582,9 @@
 
   <!-- 弹窗 3：AI 接口配置（BYOK） -->
   <div class="modal-backdrop" id="modalAICfg">
-    <div class="modal" style="max-width:560px">
+    <div class="modal" style="max-width:520px">
       <div class="modal-head">
-        <h3>🤖 AI 接口配置（自带 API Key · 仅存本机）</h3>
+        <h3>🤖 AI 接口配置</h3>
         <button class="modal-close" onclick="App.closeModal('modalAICfg')">✕</button>
       </div>
       <div class="modal-body">
@@ -823,10 +836,10 @@
   <script src="vendor/pdf.min.js"></script>
 
   <!-- 应用核心模块 -->
-  <script src="js/store.js?v=4.2"></script>
-  <script src="js/parser.js?v=4.2"></script>
-  <script src="js/ai.js?v=4.2"></script>
-  <script src="js/exporter.js?v=4.2"></script>
-  <script src="js/app.js?v=4.2"></script>
+  <script src="js/store.js?v=4.3"></script>
+  <script src="js/parser.js?v=4.3"></script>
+  <script src="js/ai.js?v=4.3"></script>
+  <script src="js/exporter.js?v=4.3"></script>
+  <script src="js/app.js?v=4.3"></script>
 </body>
 </html>

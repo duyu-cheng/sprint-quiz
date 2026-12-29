@@ -587,6 +587,28 @@
     toast("已切换当前科目");
   }
 
+  // 自动洗白微信 / QQ / 学习通 / 网盘自带的超长哈希乱码文件名
+  function cleanImportedTitle(rawName) {
+    let s = String(rawName || "").trim();
+    if (!s) return "";
+    // 去掉扩展名
+    s = s.replace(/\.(docx?|xlsx?|csv|pdf|txt|md|json|html?)$/i, "");
+    // 先去掉 UUID 与超长纯数字时间戳
+    s = s.replace(/[_\-\s.]*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "");
+    // 去掉学习通/微信/网盘常见长哈希 ID（含点分隔多段 8+ 位 hex 串）
+    s = s.replace(/[_\-\s.]*(?:[0-9a-f]{8,}[.\-_]?){2,}[0-9a-f]*/gi, "");
+    s = s.replace(/[_\-\s.]*[0-9a-f]{12,}/gi, "");
+    s = s.replace(/[_\-\s.]*\d{10,}/g, "");
+    // 去掉末尾常见的 副本 / copy / (1) / （2）
+    s = s.replace(/(?:[\s_\-]*副本\d*|[\s_\-]*copy\d*|[\s_\-]*[（(]\s*\d+\s*[)）])+$/gi, "");
+    // 清理残留首尾符号
+    s = s.replace(/^[\s\-_.·—]+|[\s\-_.·—]+$/g, "").replace(/\s{2,}/g, " ");
+    if (!s) {
+      s = String(rawName || "").replace(/\.[^.]+$/, "").slice(0, 24).trim();
+    }
+    return s.length > 36 ? s.slice(0, 36).trim() : s;
+  }
+
   function openBankActionsSheet(id) {
     const b = banks.find((x) => x.id === id) || (currentBank && currentBank.id === id ? currentBank : null);
     if (!b) return;
@@ -597,6 +619,7 @@
     bodyEl.innerHTML = `<div class="action-sheet-list">
       <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.openBank('${b.id}','chapters')"><span>进入科目大厅（按章刷 / 路线 / 统计）</span><span>›</span></button>
       <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.openBankAndEnhance('${b.id}')"><span>✨ AI 满血加工 / 提示词接力</span><span>›</span></button>
+      <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.renameBankById('${b.id}')"><span>✏️ 重命名题库</span><span>›</span></button>
       <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.openBankManageQs('${b.id}')"><span>📋 题目管理 / 批量修题</span><span>›</span></button>
       <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.openBankAppendImport('${b.id}')"><span>➕ 追加导入新题目</span><span>›</span></button>
       <button class="action-sheet-btn" onclick="App.closeSheet('sheetBankActions');App.exportBankById('${b.id}','html')"><span>📤 导出独立单文件 HTML（发给同学）</span><span>›</span></button>
@@ -604,6 +627,32 @@
       <button class="action-sheet-btn danger" onclick="App.closeSheet('sheetBankActions');App.deleteBankById('${b.id}')"><span>删除此题库</span><span>✕</span></button>
     </div>`;
     document.getElementById("sheetBankActions")?.classList.add("open");
+  }
+
+  async function renameBankById(id) {
+    const b = (await Store.getBank(id)) || banks.find((x) => x.id === id) || (currentBank && currentBank.id === id ? currentBank : null);
+    if (!b) return;
+    const suggested = cleanImportedTitle(b.name) || b.name;
+    const next = prompt("请输入新的题库名称：", suggested);
+    if (next == null) return;
+    const trimmed = next.trim();
+    if (!trimmed) { toast("题库名称不能为空"); return; }
+    b.name = trimmed;
+    await Store.saveBank(b);
+    banks = await Store.listBanks();
+    if (currentBank && currentBank.id === b.id) {
+      currentBank.name = trimmed;
+      const hubTitle = document.getElementById("hubTitle");
+      if (hubTitle) hubTitle.textContent = trimmed;
+      const subTitle = document.getElementById("subTopbarTitle");
+      if (subTitle) subTitle.textContent = trimmed;
+    }
+    if (document.getElementById("viewHome")?.style.display !== "none") {
+      if (mainTab === "home") await renderHome();
+      else if (mainTab === "banks") await renderBanksTab();
+      else if (mainTab === "cards") await renderCardsTab();
+    }
+    toast(`✅ 已重命名为《${trimmed}》`);
   }
 
   function openCurrentBankActions() {
@@ -2800,7 +2849,7 @@
     pendingParse = null;
     document.getElementById("importModalTitle").textContent = importAppendMode
       ? `➕ 向《${currentBank.name}》追加题目`
-      : "📥 导入新题库（Word / PDF / Excel / TXT / HTML 全支持）";
+      : "📥 导入新题库";
     document.getElementById("importMetaForm").style.display = importAppendMode ? "none" : "";
     document.getElementById("importPreviewArea").style.display = "none";
     document.getElementById("btnSaveImport").style.display = "none";
@@ -2840,7 +2889,7 @@
       const res = await Parser.parseFile(file, { targetDays });
       pendingParse = res;
       if (!importAppendMode) {
-        const defaultName = res.meta?.name || file.name.replace(/\.[^.]+$/, "");
+        const defaultName = res.meta?.name || cleanImportedTitle(file.name);
         document.getElementById("impBankName").value = defaultName;
         if (res.meta?.icon) document.getElementById("impBankIcon").value = res.meta.icon;
       }
@@ -3064,8 +3113,8 @@ D. 芽孢
     const estBatches = Math.max(1, Math.ceil(missing / 12));
     const estSec = Math.max(8, Math.ceil(estBatches / 4) * 8);
     document.getElementById("byokStatusBanner").innerHTML = ready
-      ? `✅ 当前主模型：<strong>${esc(cfg.model)}</strong> · 已补全 <strong>${stats.withCue} / ${stats.total}</strong> 题，还剩 <strong>${missing}</strong> 题待加工（4 路并发约 <strong>${estSec} 秒</strong>，断点自动续跑）。`
-      : `⚠️ 你还未填写 API Key。<button class="btn sm primary" style="margin-left:6px" onclick="App.openAICfgModal()">去填 Key（千问/DeepSeek）</button> 或者切到右侧<strong>「📋 零 Key 提示词接力」</strong>免费使用！`;
+      ? `✅ 模型 <strong>${esc(cfg.model)}</strong> · 已补 <strong>${stats.withCue}/${stats.total}</strong> 题 · 剩余 <strong>${missing}</strong> 题（约 <strong>${estSec} 秒</strong>）`
+      : `⚠️ 还未填 API Key：<button class="btn sm primary" style="margin:0 4px" onclick="App.openAICfgModal()">去填 Key</button> 或在下方用<strong>零 Key 免费接力</strong>`;
 
     // 双模型分流默认推荐（千问用户自动预填 qwen-flash）
     const bmChk = document.getElementById("chkFastBatchModel");
@@ -3096,6 +3145,10 @@ D. 芽孢
     }
     document.getElementById("relayPasteJSON").value = "";
     document.getElementById("aiProgressBox").style.display = "none";
+    const gridEl = document.getElementById("aiModeGrid");
+    if (gridEl) gridEl.style.display = "";
+    const advEl = document.getElementById("aiAdvDetails");
+    if (advEl) advEl.open = !ready;
 
     switchAIMode(ready ? "byok" : "relay");
     openModal("modalAI");
@@ -3132,9 +3185,8 @@ D. 芽孢
     };
 
     aiAbortController = new AbortController();
-    document.getElementById("btnStartAI").style.display = "none";
-    const fastBtn = document.getElementById("btnFastAI");
-    if (fastBtn) fastBtn.style.display = "none";
+    const gridEl = document.getElementById("aiModeGrid");
+    if (gridEl) gridEl.style.display = "none";
     document.getElementById("btnStopAI").style.display = "";
     const pBox = document.getElementById("aiProgressBox");
     pBox.style.display = "";
@@ -3181,8 +3233,8 @@ D. 芽孢
       applyFilter();
     } finally {
       aiAbortController = null;
-      document.getElementById("btnStartAI").style.display = "";
-      if (fastBtn) fastBtn.style.display = "";
+      const gridEl = document.getElementById("aiModeGrid");
+      if (gridEl) gridEl.style.display = "";
       document.getElementById("btnStopAI").style.display = "none";
     }
   }
@@ -3267,6 +3319,9 @@ D. 芽孢
     Store.saveAIConfig(cfg);
     refreshAITopBadge();
     closeModal("modalAICfg");
+    if (document.getElementById("modalAI")?.classList.contains("open") && currentBank) {
+      openEnhanceModal();
+    }
     toast("💾 AI 配置已保存在本机浏览器！");
   }
 
@@ -3373,7 +3428,7 @@ D. 芽孢
   global.App = {
     setTheme, cycleTheme, stepFont, setExactFont, goHome, exitHub, switchMainTab, closeSheet,
     homeQuickStart, openExamDateSheet, setQuickExamDays, saveExamDate, clearExamDate,
-    openBankPickerSheet, selectActiveBank, openBankActionsSheet, openCurrentBankActions,
+    openBankPickerSheet, selectActiveBank, openBankActionsSheet, openCurrentBankActions, renameBankById, cleanImportedTitle,
     openBankManageQs, openBankAppendImport, openPublicBanksSheet, claimPublicBankUI, claimAllPublicBanksUI,
     openBank, openBankPure, openBankAndEnhance,
     switchHubTab, switchTab, syncHubFilterCount, openChapterPure,
