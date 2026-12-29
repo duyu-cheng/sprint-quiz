@@ -2,10 +2,10 @@
   "webVersion": "4.5",
   "webVersionCode": 45,
   "minApkVersionCode": 31,
-  "latestApkVersionCode": 31,
-  "latestApkVersionName": "3.1.0",
+  "latestApkVersionCode": 32,
+  "latestApkVersionName": "3.1.1",
   "apkDownloadUrl": "https://iridescent-sunflower-619188.netlify.app/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 新增「全量数据备份 / 一键恢复」：题库、错题、进度、闪卡打包防丢，换手机 3 秒原地复活。\n2. 安卓壳植入「免重装静默热更新 + 防白屏自动回滚看门狗」：今后升级新功能打开自动更新，彻底告别重装 App，题库永不丢失。",
+  "changelog": "修复国产安卓手机导题/选文件时第一次闪回文件夹页的问题（改用系统原生 ACTION_OPEN_DOCUMENT + singleTop 任务栈 + 防重入锁），一点直达，覆盖安装 100% 保留原有题库。",
   "files": [
     {
       "path": "index.html",
