@@ -1,0 +1,41 @@
+{
+  "version": "2026.12.28-v1",
+  "banks": [
+    {
+      "id": "official_diagnostics",
+      "name": "诊断学期末冲刺",
+      "icon": "🩺",
+      "file": "banks/diagnostics.json",
+      "count": 341,
+      "flashcards": 55,
+      "order": 1
+    },
+    {
+      "id": "official_preventive",
+      "name": "预防医学期末冲刺",
+      "icon": "🛡️",
+      "file": "banks/preventive.json",
+      "count": 1159,
+      "flashcards": 38,
+      "order": 2
+    },
+    {
+      "id": "official_history",
+      "name": "中国近现代史纲要",
+      "icon": "📜",
+      "file": "banks/history.json",
+      "count": 1103,
+      "flashcards": 18,
+      "order": 3
+    },
+    {
+      "id": "official_chemistry",
+      "name": "无机及分析化学",
+      "icon": "🧪",
+      "file": "banks/chemistry.json",
+      "count": 323,
+      "flashcards": 18,
+      "order": 4
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.netlify.iridescent_sunflower_619188.twa",
+        "sha256_cert_fingerprints": ["9B:3E:53:6C:F8:D0:9C:73:55:3D:83:9D:96:0A:75:1F:26:C4:D5:25:4D:FD:6E:55:E7:61:F2:29:F7:96:A1:0E"]
+      }
+    }]

@@ -1,0 +1,741 @@
+/**
+ * ai.js - AI 智能增强引擎（支持 BYOK 自带 API Key 自动化 + 零 Key 免费提示词接力）
+ * 支持所有 OpenAI 兼容接口：DeepSeek / 硅基流动 / 通义千问 / 智谱 / Gemini / 本地 Ollama / 自定义中转
+ */
+(function (global) {
+  const PRESETS = {
+    deepseek: {
+      label: "DeepSeek 官方（极便宜·中文解析强）",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      hint: "300题全套加工约 0.3~0.6 元，支持浏览器直连。"
+    },
+    siliconflow: {
+      label: "硅基流动 SiliconFlow（国内快·常有免费额度）",
+      baseUrl: "https://api.siliconflow.cn/v1",
+      model: "Qwen/Qwen2.5-72B-Instruct",
+      hint: "新账号自带赠送额度，支持 DeepSeek-V3 / Qwen2.5 等模型。"
+    },
+    qwen: {
+      label: "阿里云千问 AI 平台（qwen-plus · 推荐）",
+      baseUrl: "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1",
+      model: "qwen-plus",
+      hint: "中文解析与口诀极稳；也支持 https://dashscope.aliyuncs.com/compatible-mode/v1。"
+    },
+    qwen_flash: {
+      label: "阿里云千问极速省钱版（qwen-flash）",
+      baseUrl: "https://cn-beijing.maas.qianwenaiapi.com/compatible-mode/v1",
+      model: "qwen-flash",
+      hint: "超快超便宜，刷几百道题补解析只需几毛钱。"
+    },
+    zhipu: {
+      label: "智谱清言 BigModel（glm-4-flash 免费友好）",
+      baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+      model: "glm-4-flash",
+      hint: "GLM-4-Flash 长期免费/极低价，适合学生批量刷题加工。"
+    },
+    gemini: {
+      label: "Google Gemini（OpenAI 兼容接口）",
+      baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      model: "gemini-2.5-flash",
+      hint: "长上下文极强，适合大段原题一键抽取与计划编排。"
+    },
+    ollama: {
+      label: "本地 Ollama（完全离线 0 费用）",
+      baseUrl: "http://localhost:11434/v1",
+      model: "qwen2.5:7b",
+      hint: "需本地运行 Ollama 并开启 OLLAMA_ORIGINS=* 允许浏览器访问。"
+    },
+    custom: {
+      label: "自定义 OpenAI 兼容接口",
+      baseUrl: "",
+      model: "",
+      hint: "填入任意兼容 /chat/completions 的 Base URL、模型名与 API Key。"
+    }
+  };
+
+  function safeParseJSON(text) {
+    let s = String(text || "").trim();
+    const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fence) s = fence[1].trim();
+    // 尝试提取最外层 { ... } 或 [ ... ]
+    const firstObj = s.indexOf("{");
+    const firstArr = s.indexOf("[");
+    let start = -1;
+    let end = -1;
+    if (firstArr >= 0 && (firstObj < 0 || firstArr < firstObj)) {
+      start = firstArr;
+      end = s.lastIndexOf("]");
+    } else if (firstObj >= 0) {
+      start = firstObj;
+      end = s.lastIndexOf("}");
+    }
+    if (start >= 0 && end > start) {
+      s = s.slice(start, end + 1);
+    }
+    return JSON.parse(s);
+  }
+
+  async function chatCompletion(cfg, messages, opts) {
+    const options = opts || {};
+    if (!cfg || !cfg.baseUrl) throw new Error("请先在「AI 配置」中填写 Base URL");
+    if (!cfg.apiKey && cfg.preset !== "ollama") throw new Error("请先在「AI 配置」中填写你的 API Key");
+
+    const endpoint = cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
+    const headers = { "Content-Type": "application/json" };
+    if (cfg.apiKey) headers["Authorization"] = "Bearer " + cfg.apiKey.trim();
+
+    const body = {
+      model: cfg.model || "deepseek-chat",
+      messages,
+      temperature: options.temperature ?? 0.3
+    };
+    if (options.maxTokens) body.max_tokens = options.maxTokens;
+
+    let resp;
+    try {
+      resp = await fetch(endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+        signal: options.signal
+      });
+    } catch (err) {
+      if (err.name === "AbortError") throw new Error("已手动停止 AI 任务");
+      throw new Error(
+        "网络请求失败（可能是跨域 CORS 限制或网络不通）：" +
+          err.message +
+          "。建议优先使用 DeepSeek / 硅基流动 / 智谱，或切换为「零 Key 提示词接力模式」。"
+      );
+    }
+
+    if (!resp.ok) {
+      let errMsg = `HTTP ${resp.status}`;
+      try {
+        const j = await resp.json();
+        errMsg += " - " + (j.error?.message || j.message || JSON.stringify(j).slice(0, 180));
+      } catch (e) {}
+      throw new Error("AI 接口返回错误：" + errMsg);
+    }
+
+    const data = await resp.json();
+    const content = data?.choices?.[0]?.message?.content;
+    if (!content) throw new Error("AI 返回内容为空");
+    return content;
+  }
+
+  async function testConnection(cfg) {
+    const reply = await chatCompletion(
+      cfg,
+      [
+        { role: "system", content: "你是连接测试助手，只回复 OK 两个字母。" },
+        { role: "user", content: "ping" }
+      ],
+      { temperature: 0, maxTokens: 16 }
+    );
+    return reply.trim();
+  }
+
+  /**
+   * 1. AI 万能拆题（专治乱排版 Word/PDF/OCR 原始文本）
+   */
+  async function extractQuestionsWithAI(rawText, cfg, onProgress, signal) {
+    const clean = String(rawText || "").trim();
+    if (!clean) throw new Error("原始文本为空");
+
+    // 按段落切分，每片约 3200 字符
+    const chunks = splitTextIntoChunks(clean, 3200);
+    const allQuestions = [];
+
+    for (let i = 0; i < chunks.length; i++) {
+      if (signal && signal.aborted) throw new Error("已停止抽取");
+      if (onProgress) {
+        onProgress({
+          stage: "extract",
+          current: i + 1,
+          total: chunks.length,
+          message: `AI 正在智能拆题：第 ${i + 1} / ${chunks.length} 段（已识别 ${allQuestions.length} 题）...`
+        });
+      }
+
+      const sysPrompt = `你是专业大学试题结构化解析引擎。请从用户给出的原始考试/题库文本中，尽可能完整、准确地抽取出每一道试题，严格输出合法 JSON 数组（不要输出任何多余解释文字）。
+支持的 type 取值：
+- "single": 单选题（opts 为 ["A. ...", "B. ...", ...]；ans 为单个大写字母如 "C"）
+- "multi": 多选题（opts 同上；ans 为连续大写字母如 "ACD"）
+- "judge": 判断题（opts 为 ["A. 正确（√）", "B. 错误（×）"]；ans 为 "A" 表示正确、"B" 表示错误）
+- "blank": 填空题（opts 为 []；stem 用 ____ 标出空位；ans 多个空用中文分号；分隔）
+- "short": 简答题/名词解释/论述/病例分析（opts 为 []；ans 为清晰的参考要点）
+
+每道题字段：
+{"type":"single|multi|judge|blank|short","typeLabel":"如单选题/多选题/判断题/填空题/名词解释/简答题","chapter":"推断所属章节或模块","shared":"若有共用病例/背景则填，否则空串","stem":"完整题干（去除题号，勿泄露答案）","opts":[],"ans":"标准答案（若原文无答案则根据专业知识准确补全）","origExp":"原文解析，无则空串","cue":"一句话题眼（≤20字）","tip":"一句话秒选口诀或得分要点（≤55字）"}`;
+
+      const content = await chatCompletion(
+        cfg,
+        [
+          { role: "system", content: sysPrompt },
+          { role: "user", content: `以下是第 ${i + 1}/${chunks.length} 段原始题库文本，请抽取全部题目并输出 JSON 数组：\n\n${chunks[i]}` }
+        ],
+        { temperature: 0.2, signal }
+      );
+
+      try {
+        const parsed = safeParseJSON(content);
+        const arr = Array.isArray(parsed) ? parsed : (parsed.questions || []);
+        arr.forEach((item) => allQuestions.push(item));
+      } catch (e) {
+        console.warn("AI chunk JSON parse failed:", e, content);
+      }
+    }
+
+    return allQuestions;
+  }
+
+  /**
+   * 2. 一键满血加工：批量补全 题眼(cue) + 秒选(tip) + 章节归类 + 争议核查(warn) + 闪卡 + N天冲刺路线
+   */
+  async function enhanceBankWithAI(bank, cfg, options, onProgress, onCheckpoint, signal) {
+    const opts = Object.assign({
+      enrichQuestions: true,
+      onlyMissing: true,
+      generateCards: true,
+      generatePlan: true,
+      targetDays: bank.targetDays || 7,
+      cardCount: 25
+    }, options);
+
+    const batchSize = Math.max(5, Math.min(25, Number(cfg.batchSize) || 12));
+
+    // Step 1: 批量加工题目
+    if (opts.enrichQuestions) {
+      const targets = bank.questions.filter((q) =>
+        opts.onlyMissing ? (!q.cue || !q.tip || !q.ans) : true
+      );
+      const totalBatches = Math.ceil(targets.length / batchSize);
+
+      for (let b = 0; b < totalBatches; b++) {
+        if (signal && signal.aborted) throw new Error("已暂停 AI 加工，已完成部分已自动保存！");
+        const slice = targets.slice(b * batchSize, (b + 1) * batchSize);
+
+        if (onProgress) {
+          onProgress({
+            stage: "questions",
+            current: b + 1,
+            total: totalBatches,
+            pct: Math.round(((b) / Math.max(1, totalBatches + 2)) * 100),
+            message: `正在生成题眼与秒选解析：第 ${b + 1} / ${totalBatches} 批（每批 ${slice.length} 题）...`
+          });
+        }
+
+        const compactInput = slice.map((q) => ({
+          id: q.id,
+          type: q.type,
+          chapter: q.chapter,
+          shared: q.shared ? q.shared.slice(0, 180) : "",
+          stem: q.stem,
+          opts: q.opts,
+          ans: q.ans,
+          origExp: q.origExp ? q.origExp.slice(0, 150) : ""
+        }));
+
+        const sysPrompt = `你是资深高校期末冲刺提分教练，擅长像顶级学霸笔记一样给每道题写「极简 2 行解析」。
+请针对输入的每道题，严格返回 JSON 数组，每个元素包含：
+- "id": 原题 id（必须完全一致）
+- "chapter": 更精准的简短章节名（4~10字；若原 chapter 已经清晰就保持或微调）
+- "ans": 若原 ans 为空，务必补全准确答案（单选如"C"，多选如"ACD"，判断"A"对/"B"错，填空/简答给要点）；若原 ans 非空则保持不变
+- "cue": 🎯 题眼（≤22字，一针见血点出决定答案的题干关键词）
+- "tip": 💡 秒选/速记（≤65字，通俗口诀/排除法/简答采分关键词，绝不写废话）
+- "warn": ⚠️ 若原题答案明显错误/存在教材争议/缺图，请简短提醒（≤40字）；无问题则必须为空字符串 ""
+
+只输出合法 JSON 数组，不要加任何前后说明。`;
+
+        const content = await chatCompletion(
+          cfg,
+          [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: `科目：《${bank.name}》\n待加工题目 JSON：\n${JSON.stringify(compactInput)}` }
+          ],
+          { temperature: 0.25, signal }
+        );
+
+        const enriched = safeParseJSON(content);
+        const list = Array.isArray(enriched) ? enriched : (enriched.questions || []);
+        const map = {};
+        list.forEach((item) => { if (item && item.id) map[item.id] = item; });
+
+        bank.questions.forEach((q) => {
+          const hit = map[q.id];
+          if (!hit) return;
+          if (hit.cue) q.cue = String(hit.cue).trim();
+          if (hit.tip) q.tip = String(hit.tip).trim();
+          if (hit.chapter && (q.chapter === "综合章节" || !q.chapter)) {
+            q.chapter = String(hit.chapter).trim();
+          } else if (hit.chapter && !opts.onlyMissing) {
+            q.chapter = String(hit.chapter).trim();
+          }
+          if (!q.ans && hit.ans) {
+            q.ans = q.type === "judge"
+              ? (global.AppParser.normalizeJudgeAns(hit.ans) || String(hit.ans).trim())
+              : String(hit.ans).trim();
+          }
+          if (typeof hit.warn === "string") q.warn = hit.warn.trim();
+        });
+
+        bank.aiEnhanced = true;
+        if (onCheckpoint) await onCheckpoint(bank);
+      }
+    }
+
+    // 汇总章节分布给闪卡和冲刺计划参考
+    const chapCounts = {};
+    bank.questions.forEach((q) => {
+      chapCounts[q.chapter] = (chapCounts[q.chapter] || 0) + 1;
+    });
+    const sampleCues = bank.questions
+      .slice(0, 90)
+      .map((q) => `[${q.chapter}] ${q.cue || q.stem.slice(0, 40)} => ${q.tip || q.ans}`)
+      .join("\n");
+
+    // Step 2: 生成高频题眼/公式闪卡
+    if (opts.generateCards) {
+      if (signal && signal.aborted) throw new Error("已暂停 AI 加工，已完成部分已自动保存！");
+      if (onProgress) {
+        onProgress({
+          stage: "flashcards",
+          current: 1,
+          total: 1,
+          pct: 85,
+          message: `正在提炼 ${opts.cardCount} 张高频题眼 & 口诀闪卡...`
+        });
+      }
+
+      const cardPrompt = `你是高校期末考前速记专家。请基于《${bank.name}》题库的高频考点，提炼 ${opts.cardCount} 张最高性价比的「题眼/公式/易混对比闪卡」。
+严格返回 JSON 数组，每张卡格式：
+{"cat":"模块名(3~8字)","front":"正面：简短设问/对比题干/核心术语","back":"背面：分点速记结论/口诀/易错防坑提示（可用 \\n 换行）"}
+只输出 JSON 数组。`;
+
+      const cardContent = await chatCompletion(
+        cfg,
+        [
+          { role: "system", content: cardPrompt },
+          { role: "user", content: `章节题量分布：${JSON.stringify(chapCounts)}\n代表性考点抽样：\n${sampleCues.slice(0, 5500)}` }
+        ],
+        { temperature: 0.35, signal }
+      );
+      const cards = safeParseJSON(cardContent);
+      if (Array.isArray(cards) && cards.length) {
+        bank.flashcards = cards
+          .filter((c) => c && c.front && c.back)
+          .map((c) => ({
+            cat: String(c.cat || "高频核心").trim(),
+            front: String(c.front).trim(),
+            back: String(c.back).trim()
+          }));
+        if (onCheckpoint) await onCheckpoint(bank);
+      }
+    }
+
+    // Step 3: 生成个性化 N 天冲刺路线并重排每天章节
+    if (opts.generatePlan) {
+      if (signal && signal.aborted) throw new Error("已暂停 AI 加工，已完成部分已自动保存！");
+      const days = Math.max(2, Math.min(14, Number(opts.targetDays) || 7));
+      if (onProgress) {
+        onProgress({
+          stage: "plan",
+          current: 1,
+          total: 1,
+          pct: 95,
+          message: `正在为你定制 ${days} 天期末冲刺路线...`
+        });
+      }
+
+      const studyDays = days >= 3 ? days - 1 : days;
+      const chapNames = Object.keys(chapCounts);
+      const planPrompt = `你是期末冲刺复习规划师。请为《${bank.name}》（共 ${bank.questions.length} 题）设计一份 ${days} 天冲刺路线。
+规则：
+1. 前 ${studyDays} 天按「提分性价比从高到低、知识由浅入深」把所有章节分配完（每个章节必须且只能归入 1..${studyDays} 中的某一天）。
+2. 若总天数 >= 3，第 ${days} 天固定为「全库错题清零 & 随机模考」。
+严格输出如下 JSON 对象（不要多余文字）：
+{
+  "chapterDayMap": {"章节名": 1},
+  "plan": [
+    {"day": 1, "title": "今日主题(≤14字)", "focus": "核心目标(≤30字)", "tips": ["实操建议1", "实操建议2"]}
+  ]
+}`;
+
+      const planContent = await chatCompletion(
+        cfg,
+        [
+          { role: "system", content: planPrompt },
+          { role: "user", content: `全部章节及题量：${JSON.stringify(chapCounts)}\n章节列表：${JSON.stringify(chapNames)}` }
+        ],
+        { temperature: 0.3, signal }
+      );
+      const planObj = safeParseJSON(planContent);
+      if (planObj && Array.isArray(planObj.plan) && planObj.plan.length) {
+        if (planObj.chapterDayMap && typeof planObj.chapterDayMap === "object") {
+          bank.questions.forEach((q) => {
+            const mappedDay = Number(planObj.chapterDayMap[q.chapter]);
+            if (mappedDay >= 1 && mappedDay <= studyDays) {
+              q.day = mappedDay;
+            }
+          });
+        }
+        bank.targetDays = days;
+        bank.plan = planObj.plan.map((p, idx) => ({
+          day: Number(p.day) || (idx + 1),
+          title: String(p.title || `Day ${idx + 1} 冲刺`).trim(),
+          focus: String(p.focus || "").trim(),
+          tips: Array.isArray(p.tips) ? p.tips.map(String) : []
+        }));
+        if (onCheckpoint) await onCheckpoint(bank);
+      }
+    }
+
+    if (onProgress) {
+      onProgress({ stage: "done", current: 1, total: 1, pct: 100, message: "🎉 AI 满血加工完成！" });
+    }
+    return bank;
+  }
+
+  /**
+   * 老师讲题人设风格（彻底告别枯燥长作文）
+   */
+  const TUTOR_STYLES = {
+    killer: {
+      id: "killer",
+      label: "⚡ 考场秒杀派",
+      short: "⚡ 秒杀派",
+      desc: "口诀 + 生活比喻 + 狙击错选 + 做一通十（默认推荐）",
+      tone: "你是极受欢迎的高校期末冲刺大神，最痛恨教科书官话长作文！说话极简、带画面感和接地气生活比喻（如警察破案、炒菜、打游戏、谈恋爱），让学生 5 秒扫完顿悟、考场条件反射秒选。"
+    },
+    humor: {
+      id: "humor",
+      label: "🤣 段子人话派",
+      short: "🤣 段子派",
+      desc: "拟人化、谐音梗、搞笑记忆，笑完就记住",
+      tone: "你是自带相声属性的宝藏学长老师，严禁端着架子念教科书！擅长把抽象名词拟人化、编超好记的谐音梗和搞笑大白话，让学生看完噗嗤一笑就死死记住考点。"
+    },
+    logic: {
+      id: "logic",
+      label: "📐 理科链路派",
+      short: "📐 逻辑派",
+      desc: "极简箭头推导 A→B→C + 核心公式与边界条件",
+      tone: "你是顶级理科/逻辑教练，拒绝一切废话铺垫，擅长用极简因果箭头链路（A→B→C）、核心公式和一句话边界条件讲透本质区别。"
+    }
+  };
+
+  function formatQuestionContext(q, bankName, userChoice) {
+    const lines = [
+      `科目：《${bankName || "期末复习"}》`,
+      `题型：${q.typeLabel || q.type}`
+    ];
+    if (q.chapter) lines.push(`章节：${q.chapter}`);
+    if (q.shared) lines.push(`共用病例/材料：${q.shared}`);
+    lines.push(`题干：${q.stem}`);
+    if (q.opts && q.opts.length) lines.push(`选项：\n${q.opts.join("\n")}`);
+    lines.push(`题库标答：${q.ans || "（暂无标答，请独立推导）"}`);
+    if (userChoice) {
+      const isWrong = q.ans && String(userChoice).toUpperCase() !== String(q.ans).toUpperCase();
+      lines.push(`学生刚才的作答：${userChoice}${isWrong ? "（做错了！请重点狙击这个误选）" : "（答对了）"}`);
+    }
+    if (q.origExp) lines.push(`原题自带解析：${q.origExp}`);
+    return lines.join("\n");
+  }
+
+  /**
+   * 3. 懒加载单题「4 格秒懂 AI 精讲」（反枯燥 + 错选狙击 + 做一通十 + 闪卡素材）
+   */
+  async function explainQuestionKiller(q, bankName, cfg, opts = {}) {
+    const styleObj = TUTOR_STYLES[opts.style] || TUTOR_STYLES.killer;
+    const userChoice = opts.userChoice || "";
+    const isWrong = !!(userChoice && q.ans && String(userChoice).toUpperCase() !== String(q.ans).toUpperCase());
+
+    const sysPrompt = `${styleObj.tone}
+请针对下面这道高校试题，输出「4 格秒懂精讲卡片」，严格只返回合法 JSON（绝对禁止输出任何长篇官话散文）：
+{
+  "refAns": "你独立推导出的正确答案（单选如A，多选如ACD，判断填A或B，填空/简答给精炼核心答案）",
+  "ansMatch": true或false（你推导的答案与题库标答是否一致；若原题库无标答则为true）,
+  "confidence": "高"或"中"或"低",
+  "killer": "⚡ 秒杀大招（≤28字！看到题干哪1~2个关键词直接锁死什么答案，或超顺口口诀）",
+  "plain": "🧠 一句人话（≤68字！禁止复制教科书定义！用生动的生活类比/画面感或极简箭头，一眼讲透为什么选这个答案）",
+  "snipe": "${isWrong
+    ? `🎯 狙击错选 ${userChoice}（≤55字！只聚焦对比学生选错的 ${userChoice} 和正确答案的 1 个本质区别，别把其他无关选项全念一遍）`
+    : "🎯 防坑排雷（≤55字！指出全班最容易误选的 1 个强干扰项以及怎么一眼排掉它）"}",
+  "masterTen": [
+    "换考法1（≤34字，必须带答案！格式：问「...」→ 秒选【...】）",
+    "换考法2（≤34字，必须带答案！把这道题同一家族的其他高频考法一次打包送给学生）"
+  ],
+  "cardFront": "适合做成记忆闪卡正面的简短设问或对比（≤28字）",
+  "cardBack": "适合闪卡背面的口诀与通十结论（≤85字，可带换行）",
+  "warn": "若原题库标答明显有误或题目存在争议，用≤40字提醒；无问题必须为空串"
+}
+只输出合法 JSON 对象，不要加 Markdown 以外的任何前后废话。`;
+
+    const content = await chatCompletion(
+      cfg,
+      [
+        { role: "system", content: sysPrompt },
+        { role: "user", content: formatQuestionContext(q, bankName, userChoice) }
+      ],
+      { temperature: 0.35 }
+    );
+    const parsed = safeParseJSON(content);
+    return {
+      style: styleObj.id,
+      styleShort: styleObj.short,
+      userChoice: isWrong ? userChoice : "",
+      refAns: String(parsed.refAns || q.ans || "").trim(),
+      ansMatch: parsed.ansMatch !== false,
+      confidence: String(parsed.confidence || "高").trim(),
+      killer: String(parsed.killer || "").trim(),
+      plain: String(parsed.plain || "").trim(),
+      snipe: String(parsed.snipe || "").trim(),
+      masterTen: Array.isArray(parsed.masterTen) ? parsed.masterTen.map((s) => String(s).trim()).filter(Boolean) : [],
+      cardFront: String(parsed.cardFront || "").trim(),
+      cardBack: String(parsed.cardBack || "").trim(),
+      warn: String(parsed.warn || "").trim()
+    };
+  }
+
+  /**
+   * 3b. 同考点变式小题生成（真·做一通十即时验收）
+   */
+  async function generateVariantQuestion(q, bankName, cfg, killerDraft) {
+    const masterHint = killerDraft && Array.isArray(killerDraft.masterTen) && killerDraft.masterTen.length
+      ? `\n刚刚总结的「做一通十」扩展考点：\n${killerDraft.masterTen.join("\n")}`
+      : "";
+    const sysPrompt = `你是高校期末出题教练。请基于下面这道原题的核心考点，现场出 1 道「换了问法/挖了同类坑」的 4 选 1 单选变式小题，用来立刻检验学生是否真的“做一道通十道”。
+严格只返回合法 JSON：
+{
+  "stem": "新题干（与原题不能完全一样，换个角度或考同一知识全家桶的兄弟概念）",
+  "opts": ["A. 选项1", "B. 选项2", "C. 选项3", "D. 选项4"],
+  "ans": "A或B或C或D",
+  "explain": "一句话人话核对（≤55字，点出怎么用刚学的秒杀大招秒选）"
+}`;
+    const content = await chatCompletion(
+      cfg,
+      [
+        { role: "system", content: sysPrompt },
+        { role: "user", content: formatQuestionContext(q, bankName, "") + masterHint }
+      ],
+      { temperature: 0.5 }
+    );
+    const d = safeParseJSON(content);
+    return {
+      stem: String(d.stem || "").trim(),
+      opts: Array.isArray(d.opts) ? d.opts.map(String) : [],
+      ans: String(d.ans || "").trim().toUpperCase().replace(/[^A-D]/g, "").slice(0, 1) || "A",
+      explain: String(d.explain || "").trim()
+    };
+  }
+
+  /**
+   * 3c. 多轮「问 AI 老师」互动答疑（自动附带本题上下文，问到懂为止）
+   */
+  async function askTutorChat(q, bankName, history, userMsg, cfg, opts = {}) {
+    const styleObj = TUTOR_STYLES[opts.style] || TUTOR_STYLES.killer;
+    const killerCtx = opts.killerDraft
+      ? `\n本题已生成的精讲：\n- 秒杀：${opts.killerDraft.killer || ""}\n- 人话：${opts.killerDraft.plain || ""}\n- 排雷：${opts.killerDraft.snipe || ""}`
+      : (q.cue || q.tip ? `\n题库已有提示：题眼「${q.cue || ""}」；秒选「${q.tip || ""}」` : "");
+
+    const sysPrompt = `${styleObj.tone}
+你现在正在一对一辅导学生搞懂下面这道题，学生可能会连续追问直到彻底理解。
+回答原则：
+1. 说人话！优先用生活中的形象例子、对比表格或 1-2-3 极简要点回答，禁止照搬枯燥教材大长段；
+2. 每次回复尽量控制在 160 字以内，重点用 **加粗** 标出，手机上一眼好读；
+3. 如果学生说“还是不懂”，立刻换一个更接地气的类比重新讲，千万别重复上一遍的原话。
+
+【当前题目完整上下文】：
+${formatQuestionContext(q, bankName, opts.userChoice || "")}${killerCtx}`;
+
+    const messages = [{ role: "system", content: sysPrompt }];
+    (history || []).slice(-10).forEach((m) => {
+      if (m && (m.role === "user" || m.role === "assistant") && m.content) {
+        messages.push({ role: m.role, content: m.content });
+      }
+    });
+    messages.push({ role: "user", content: userMsg });
+
+    return await chatCompletion(cfg, messages, { temperature: 0.45 });
+  }
+
+  /**
+   * 兼容旧版单题调用
+   */
+  async function explainSingleQuestion(q, bankName, cfg) {
+    const k = await explainQuestionKiller(q, bankName, cfg, {});
+    return {
+      ans: k.refAns,
+      cue: k.killer,
+      tip: k.plain,
+      detail: k.snipe,
+      warn: k.warn
+    };
+  }
+
+  /**
+   * 4. 简答题 AI 智能批改打分
+   */
+  async function gradeShortAnswer(q, userAnswer, cfg) {
+    const sysPrompt = `你是严格但友善的高校阅卷老师。请对比「参考答案」给「学生作答」打分（0~100分），严格输出 JSON：
+{"score":85,"pass":true,"matched":["答对的得分点1"],"missed":["遗漏或写错的关键词1"],"comment":"一句话改进建议（≤60字）"}`;
+
+    const content = await chatCompletion(
+      cfg,
+      [
+        { role: "system", content: sysPrompt },
+        { role: "user", content: `题目：${q.stem}\n参考答案：${q.ans}\n学生作答：${userAnswer}` }
+      ],
+      { temperature: 0.2 }
+    );
+    return safeParseJSON(content);
+  }
+
+  /**
+   * 5. 零 Key 提示词接力（免费网页 AI 闭环）
+   */
+  function splitTextIntoChunks(text, maxChars) {
+    const paras = String(text || "").split(/\n+/);
+    const chunks = [];
+    let buf = "";
+    for (const p of paras) {
+      if ((buf.length + p.length + 1) > maxChars && buf.length > 0) {
+        chunks.push(buf);
+        buf = p;
+      } else {
+        buf += (buf ? "\n" : "") + p;
+      }
+    }
+    if (buf) chunks.push(buf);
+    return chunks.length ? chunks : [""];
+  }
+
+  function buildExtractRelayPrompt(rawText, subjectName) {
+    return `请把下面这份《${subjectName || "期末复习"}》原始题库整理成标准 JSON，直接输出一个 JSON 代码块（不要写额外废话），格式如下：
+\`\`\`json
+{
+  "name": "${subjectName || "我的期末冲刺"}",
+  "questions": [
+    {
+      "type": "single|multi|judge|blank|short",
+      "typeLabel": "单选题/多选题/判断题/填空题/简答题/名词解释",
+      "chapter": "所属章节名",
+      "shared": "如有共用病例填这里，否则空串",
+      "stem": "完整题干（去除原题号）",
+      "opts": ["A. 选项1", "B. 选项2", "C. 选项3", "D. 选项4"],
+      "ans": "单选如C，多选如ACD，判断A对/B错，填空多空用；隔开，简答写要点",
+      "origExp": "原文解析，无则空串",
+      "cue": "一句话题眼（≤20字）",
+      "tip": "一句话秒选口诀或得分要点（≤60字）",
+      "warn": "如发现原答案有争议则提醒，否则空串"
+    }
+  ],
+  "flashcards": [
+    {"cat": "模块名", "front": "高频考点提问", "back": "核心速记口诀/答案"}
+  ]
+}
+\`\`\`
+要求：保留全部原题，不要省略！
+
+【以下是原始题库内容】：
+${rawText}`;
+  }
+
+  function buildEnhanceRelayPrompt(bank, startIdx, count, includeMeta) {
+    const slice = bank.questions.slice(startIdx, startIdx + count).map((q) => ({
+      id: q.id,
+      type: q.type,
+      chapter: q.chapter,
+      stem: q.stem,
+      opts: q.opts,
+      ans: q.ans
+    }));
+    const metaPart = includeMeta
+      ? `,\n  "flashcards": [{"cat":"模块","front":"正面高频提问","back":"背面口诀/速记"}] (请生成15~25张高频闪卡),\n  "plan": [{"day":1,"title":"主题","focus":"重点","tips":["建议1","建议2"]}] (请规划 ${bank.targetDays || 7} 天冲刺路线)`
+      : "";
+
+    return `请帮我为《${bank.name}》的这批题目生成「🎯题眼(cue)」「💡一句话秒选/口诀(tip)」「章节归类(chapter)」「争议提醒(warn)」，如果某题 ans 为空请顺手补全答案。
+请严格输出一个 JSON 代码块（id 必须与输入完全一致）：
+\`\`\`json
+{
+  "updates": [
+    {"id": "原题id", "chapter": "章节名", "ans": "答案", "cue": "≤20字题眼", "tip": "≤60字秒选口诀", "warn": ""}
+  ]${metaPart}
+}
+\`\`\`
+
+【待加工题目（第 ${startIdx + 1} ~ ${startIdx + slice.length} 题）】：
+${JSON.stringify(slice)}`;
+  }
+
+  function mergeEnhanceRelayJSON(bank, jsonText) {
+    const data = safeParseJSON(jsonText);
+    let updatedQ = 0;
+    let addedCards = 0;
+    let updatedPlan = false;
+
+    const updates = Array.isArray(data) ? data : (data.updates || data.questions || []);
+    const map = {};
+    updates.forEach((u) => { if (u && u.id) map[u.id] = u; });
+
+    bank.questions.forEach((q) => {
+      const hit = map[q.id];
+      if (!hit) return;
+      if (hit.cue) q.cue = String(hit.cue).trim();
+      if (hit.tip) q.tip = String(hit.tip).trim();
+      if (hit.chapter) q.chapter = String(hit.chapter).trim();
+      if (!q.ans && hit.ans) q.ans = String(hit.ans).trim();
+      if (typeof hit.warn === "string") q.warn = hit.warn.trim();
+      updatedQ++;
+    });
+
+    if (data && Array.isArray(data.flashcards) && data.flashcards.length) {
+      const existingFronts = new Set((bank.flashcards || []).map((f) => f.front));
+      bank.flashcards = bank.flashcards || [];
+      data.flashcards.forEach((c) => {
+        if (c && c.front && c.back && !existingFronts.has(c.front)) {
+          bank.flashcards.push({
+            cat: String(c.cat || "高频题眼").trim(),
+            front: String(c.front).trim(),
+            back: String(c.back).trim()
+          });
+          addedCards++;
+        }
+      });
+    }
+
+    if (data && Array.isArray(data.plan) && data.plan.length) {
+      bank.plan = data.plan.map((p, idx) => ({
+        day: Number(p.day) || (idx + 1),
+        title: String(p.title || `Day ${idx + 1}`).trim(),
+        focus: String(p.focus || "").trim(),
+        tips: Array.isArray(p.tips) ? p.tips.map(String) : []
+      }));
+      bank.targetDays = bank.plan.length;
+      updatedPlan = true;
+    }
+
+    if (updatedQ > 0 || addedCards > 0 || updatedPlan) {
+      bank.aiEnhanced = true;
+    }
+    return { updatedQ, addedCards, updatedPlan };
+  }
+
+  global.AppAI = {
+    PRESETS,
+    TUTOR_STYLES,
+    safeParseJSON,
+    testConnection,
+    extractQuestionsWithAI,
+    enhanceBankWithAI,
+    explainQuestionKiller,
+    generateVariantQuestion,
+    askTutorChat,
+    explainSingleQuestion,
+    gradeShortAnswer,
+    splitTextIntoChunks,
+    buildExtractRelayPrompt,
+    buildEnhanceRelayPrompt,
+    mergeEnhanceRelayJSON
+  };
+})(window);

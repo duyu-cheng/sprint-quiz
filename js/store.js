@@ -1,0 +1,378 @@
+/**
+ * store.js - 本地多题库存储引擎（IndexedDB + localStorage 偏好）
+ * 架构解耦设计：未来升级为云端付费版时，仅需替换此 Adapter 即可对接后端数据库。
+ */
+(function (global) {
+  const DB_NAME = "SprintQuizStudioDB";
+  const DB_VERSION = 1;
+  const STORE_BANKS = "banks";
+  const STORE_PROGRESS = "progress";
+  const PREF_KEY = "sqs_prefs_v1";
+  const AI_CFG_KEY = "sqs_ai_cfg_v1";
+  const DELETED_OFFICIAL_KEY = "sqs_deleted_official_v1";
+
+  let dbPromise = null;
+
+  function openDB() {
+    if (dbPromise) return dbPromise;
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE_BANKS)) {
+          db.createObjectStore(STORE_BANKS, { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains(STORE_PROGRESS)) {
+          db.createObjectStore(STORE_PROGRESS, { keyPath: "bankId" });
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return dbPromise;
+  }
+
+  async function txStore(storeName, mode, fn) {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, mode);
+      const store = tx.objectStore(storeName);
+      let result;
+      try {
+        result = fn(store);
+      } catch (err) {
+        reject(err);
+        return;
+      }
+      if (result && typeof result.onsuccess !== "undefined") {
+        result.onsuccess = () => resolve(result.result);
+        result.onerror = () => reject(result.error);
+      } else {
+        tx.oncomplete = () => resolve(result);
+        tx.onerror = () => reject(tx.error);
+      }
+    });
+  }
+
+  function genId(prefix) {
+    return (prefix || "id") + "_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+  }
+
+  // 默认内置体验题库（涵盖 单选/多选/判断/填空/简答 + 完整题眼/秒选/闪卡/冲刺路线）
+  function createDemoBank() {
+    const now = Date.now();
+    return {
+      id: "demo_med_sprint_v1",
+      name: "体验示例 · 临床医学综合速通",
+      icon: "🩺",
+      accent: "#2D6A4F",
+      desc: "内置 10 题全题型演示（单选/多选/判断/填空/简答）+ 6 张题眼闪卡 + 5 天路线，帮你秒懂满血刷题效果。",
+      createdAt: now,
+      updatedAt: now,
+      targetDays: 5,
+      aiEnhanced: true,
+      isDemo: true,
+      questions: [
+        {
+          id: "dm_1", num: 1, set: "示例原题", type: "single", typeLabel: "单选题",
+          day: 1, chapter: "常见症状与问诊", shared: "", b1: "",
+          stem: "肺结核大咯血最危险的并发症是",
+          opts: ["A. 休克", "B. 结核支气管播散", "C. 窒息", "D. 肺部感染", "E. 支气管痉挛"],
+          ans: "C",
+          origExp: "大咯血时血块极易阻塞气道引起急性窒息，是致死的首位原因。",
+          cue: "肺结核大咯血 + 最危险并发症",
+          tip: "大咯血致死第一位永远是血块堵气道 → 秒选窒息（不是休克）。",
+          warn: "", dup: false, isSupp: false
+        },
+        {
+          id: "dm_2", num: 2, set: "示例原题", type: "single", typeLabel: "A2病例单选",
+          day: 1, chapter: "常见症状与问诊", shared: "", b1: "",
+          stem: "患者，女，40岁，发热后出现厌油、尿黄，查体巩膜黄染，总胆红素 90μmol/L，结合胆红素 30μmol/L，尿胆红素（+），尿胆原（+），最可能的诊断是",
+          opts: ["A. 溶血性黄疸", "B. 肝细胞性黄疸", "C. 完全梗阻性黄疸", "D. 假性黄疸", "E. Gilbert综合征"],
+          ans: "B",
+          origExp: "",
+          cue: "结合+非结合胆红素同升 + 尿胆红素(+)且尿胆原(+)",
+          tip: "两尿双阳性（尿胆红素+、尿胆原+）直接锁定肝细胞性黄疸。",
+          warn: "", dup: false, isSupp: false
+        },
+        {
+          id: "dm_3", num: 3, set: "示例原题", type: "multi", typeLabel: "多选题",
+          day: 2, chapter: "心肺体格检查", shared: "", b1: "",
+          stem: "下列哪些属于主动脉瓣关闭不全因脉压增大引起的周围血管征？",
+          opts: ["A. 水冲脉", "B. 毛细血管搏动征", "C. 枪击音", "D. Duroziez双重杂音", "E. 奇脉"],
+          ans: "ABCD",
+          origExp: "奇脉见于大量心包积液、缩窄性心包炎，与脉压增大无关。",
+          cue: "主动脉瓣关闭不全 + 周围血管征",
+          tip: "水冲、毛细、枪击、双杂音四兄弟全选；看到「奇脉」立刻排除（那是心包压塞）。",
+          warn: "", dup: false, isSupp: false
+        },
+        {
+          id: "dm_4", num: 4, set: "示例原题", type: "multi", typeLabel: "多选题",
+          day: 2, chapter: "心肺体格检查", shared: "", b1: "",
+          stem: "下列哪些情况可引起肺部语音震颤减弱或消失？",
+          opts: ["A. 肺气肿", "B. 阻塞性肺不张", "C. 大量胸腔积液", "D. 大量气胸", "E. 大叶性肺炎实变期"],
+          ans: "ABCD",
+          origExp: "",
+          cue: "语音震颤减弱/消失",
+          tip: "口诀「气多、水多、堵住了」全减弱；大叶性肺炎实变传声变好 → 增强，排除 E。",
+          warn: "", dup: false, isSupp: false
+        },
+        {
+          id: "dm_5", num: 5, set: "示例原题", type: "judge", typeLabel: "判断题",
+          day: 2, chapter: "实验室检查", shared: "", b1: "",
+          stem: "普通肝素抗凝治疗时，临床最常用的监测指标是凝血酶原时间（PT）及国际标准化比值（INR）。",
+          opts: ["A. 正确（√）", "B. 错误（×）"],
+          ans: "B",
+          origExp: "普通肝素监测 APTT，华法林才监测 PT/INR。",
+          cue: "普通肝素监测指标",
+          tip: "铁律：普通肝素看 APTT，华法林看 PT/INR → 题干张冠李戴，直接选错！",
+          warn: "", dup: false, isSupp: false
+        },
+        {
+          id: "dm_6", num: 6, set: "示例原题", type: "judge", typeLabel: "判断题",
+          day: 3, chapter: "实验室检查", shared: "", b1: "",
+          stem: "新生儿血清中检测到风疹病毒特异性 IgM 抗体，提示存在宫内感染。",
+          opts: ["A. 正确（√）", "B. 错误（×）"],
+          ans: "A",
+          origExp: "IgM 分子量最大不能通过胎盘，新生儿血中出现 IgM 说明是胎儿自身受感染产生。",
+          cue: "新生儿 IgM + 宫内感染",
+          tip: "IgM 个头太大过不了胎盘，查到必是宝宝自己感染产生的 → 正确！",
+          warn: "", dup: false, isSupp: false
+        },
+        {
+          id: "dm_7", num: 7, set: "示例原题", type: "blank", typeLabel: "填空题",
+          day: 3, chapter: "实验室检查", shared: "", b1: "",
+          stem: "正常人毛细血管血液中还原血红蛋白超过 ____ g/L 时，皮肤黏膜可出现发绀；慢性粒细胞白血病的特征性染色体是 ____ 染色体。",
+          opts: [],
+          ans: "50；费城（或Ph）",
+          origExp: "还原血红蛋白＞50g/L（5g/dL）即可发绀；CML 特征性标志为 t(9;22) 形成的费城（Ph）染色体。",
+          cue: "发绀阈值 + 慢粒标志染色体",
+          tip: "死记两个高频数字/名词：发绀 50 g/L，慢粒 Ph（费城）染色体。",
+          warn: "", dup: false, isSupp: false
+        },
+        {
+          id: "dm_8", num: 8, set: "示例原题", type: "blank", typeLabel: "填空题",
+          day: 3, chapter: "神经与四肢", shared: "", b1: "",
+          stem: "痛风患者急性发作最常累及的关节是 ____ 关节。",
+          opts: [],
+          ans: "第一跖趾",
+          origExp: "",
+          cue: "痛风最常累及关节",
+          tip: "半夜喝啤酒脚大拇指剧痛 → 第一跖趾关节。",
+          warn: "", dup: false, isSupp: false
+        },
+        {
+          id: "dm_9", num: 9, set: "示例原题", type: "short", typeLabel: "名词解释",
+          day: 4, chapter: "心肺体格检查", shared: "", b1: "",
+          stem: "简述什么是 Austin Flint 杂音，并说明它与二尖瓣狭窄杂音的关键鉴别点。",
+          opts: [],
+          ans: "1. 定义：重度主动脉瓣关闭不全患者，在心尖区闻及的舒张中晚期隆隆样杂音（相对性二尖瓣狭窄所致）。\n2. 鉴别点：无第一心音（S1）亢进，无开瓣音，常伴周围血管征与主动脉瓣区舒张期叹气样杂音。",
+          origExp: "",
+          cue: "Austin Flint 杂音 + 鉴别二狭",
+          tip: "答题必写 3 个采分关键词：「重度主闭」「心尖区舒张期隆隆样」「无S1亢进/无开瓣音」。",
+          warn: "", dup: false, isSupp: false
+        },
+        {
+          id: "dm_10", num: 10, set: "示例原题", type: "short", typeLabel: "简答题",
+          day: 4, chapter: "常见症状与问诊", shared: "", b1: "",
+          stem: "简述书写主诉的基本要求，并举一个规范的主诉示例。",
+          opts: [],
+          ans: "1. 要素：主要症状（或体征）+ 持续时间。\n2. 要求：简明扼要（一般不超过20字），按时间先后排列，一般不用诊断病名代替症状。\n3. 示例：反复发作性上腹痛2年，加重3天。",
+          origExp: "",
+          cue: "主诉书写规范",
+          tip: "黄金公式：主要症状 + 时间，≤20字，绝不写病名！",
+          warn: "", dup: false, isSupp: false
+        }
+      ],
+      flashcards: [
+        { cat: "急救与症状", front: "肺结核大咯血最危险并发症？", back: "窒息（第一位致死原因，血块堵塞气道），不是失血性休克！" },
+        { cat: "黄疸鉴别", front: "三类黄疸尿液检查速记", back: "• 溶血性：尿胆红素(-)，尿胆原(++)\n• 肝细胞性：尿胆红素(+)，尿胆原(+)\n• 梗阻性：尿胆红素(++)，尿胆原(-)或减少" },
+        { cat: "抗凝监测", front: "普通肝素 vs 华法林 怎么监测？", back: "• 普通肝素 → APTT（维持正常 1.5~2.5 倍）\n• 华法林 → PT / INR（维持 2.0~3.0）" },
+        { cat: "心脏杂音", front: "Austin Flint vs Graham Steell 杂音", back: "• Austin Flint：主闭 → 心尖区舒张期隆隆样\n• Graham Steell：二狭伴肺动脉高压 → 肺动脉瓣区舒张期吹风样" },
+        { cat: "血液阈值", front: "发绀与红细胞关键数字", back: "• 还原血红蛋白 ＞ 50 g/L 出现发绀\n• 慢粒（CML）标志：Ph 染色体 t(9;22)" },
+        { cat: "神经与关节", front: "痛风 vs 类风湿 vs 骨关节炎 累及关节", back: "• 痛风：第一跖趾关节\n• 类风湿：近端指间关节（PIP）+ 晨僵＞1h\n• 骨关节炎：远端指间关节（DIP）+ 晨僵＜30min" }
+      ],
+      plan: [
+        { day: 1, title: "常见症状与黄疸速通", focus: "攻克症状与病例单选（高频送分点）", tips: ["先按顺序刷完 Day 1，重点记大咯血窒息与黄疸两尿变化", "错题会自动进入错题本，无需手抄"] },
+        { day: 2, title: "心肺查体 + 多选判断防坑", focus: "周围血管征、语音震颤与抗凝监测", tips: ["多选题用「排除法」防漏选，先划掉明显干扰项", "注意区分普通肝素 APTT 与华法林 PT/INR"] },
+        { day: 3, title: "实验室与填空数字记忆", focus: "把易混数字和免疫球蛋白拿下", tips: ["填空题支持智能宽松判分，也可手动自评", "背完后切到「题眼闪卡」巩固 5 分钟"] },
+        { day: 4, title: "主观题采分关键词演练", focus: "名词解释与简答题结构化背诵", tips: ["先在脑中或输入框列出要点，再点开参考答案核对关键词", "没答全的点「没背熟」自动收录错题本"] },
+        { day: 5, title: "全库错题清零 + 随机模考", focus: "考前终极冲刺，只清红区错题", tips: ["点右侧按钮直奔错题本或随机乱序模考", "考前 30 分钟只翻「⚡ 题眼闪卡」"] }
+      ]
+    };
+  }
+
+  function getPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem(PREF_KEY) || "null");
+      if (p) return p;
+    } catch (e) {}
+    return { theme: "warm", fs: 17 };
+  }
+
+  function savePrefs(prefs) {
+    try {
+      localStorage.setItem(PREF_KEY, JSON.stringify(prefs));
+    } catch (e) {}
+  }
+
+  function getAIConfig() {
+    try {
+      const c = JSON.parse(localStorage.getItem(AI_CFG_KEY) || "null");
+      if (c) return c;
+    } catch (e) {}
+    return {
+      preset: "deepseek",
+      baseUrl: "https://api.deepseek.com/v1",
+      model: "deepseek-chat",
+      apiKey: "",
+      batchSize: 12
+    };
+  }
+
+  function saveAIConfig(cfg) {
+    try {
+      localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg));
+    } catch (e) {}
+  }
+
+  async function listBanks() {
+    const list = await txStore(STORE_BANKS, "readonly", (s) => s.getAll());
+    return (list || []).sort((a, b) => {
+      const ao = a.isOfficial ? (a.officialOrder || 99) : 1000;
+      const bo = b.isOfficial ? (b.officialOrder || 99) : 1000;
+      if (ao !== bo) return ao - bo;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+  }
+
+  async function getBank(id) {
+    return txStore(STORE_BANKS, "readonly", (s) => s.get(id));
+  }
+
+  async function saveBank(bank) {
+    bank.updatedAt = Date.now();
+    if (!bank.createdAt) bank.createdAt = bank.updatedAt;
+    if (!bank.id) bank.id = genId("bank");
+    await txStore(STORE_BANKS, "readwrite", (s) => s.put(bank));
+    return bank;
+  }
+
+  function getDeletedOfficialSet() {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(DELETED_OFFICIAL_KEY) || "[]"));
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function saveDeletedOfficialSet(set) {
+    try {
+      localStorage.setItem(DELETED_OFFICIAL_KEY, JSON.stringify([...set]));
+    } catch (e) {}
+  }
+
+  async function deleteBank(id) {
+    const existing = await getBank(id);
+    if (existing && existing.isOfficial) {
+      const delSet = getDeletedOfficialSet();
+      delSet.add(id);
+      saveDeletedOfficialSet(delSet);
+    }
+    await txStore(STORE_BANKS, "readwrite", (s) => s.delete(id));
+    await txStore(STORE_PROGRESS, "readwrite", (s) => s.delete(id));
+  }
+
+  async function getProgress(bankId) {
+    const rec = await txStore(STORE_PROGRESS, "readonly", (s) => s.get(bankId));
+    return rec || { bankId, answers: {}, wrongSet: {}, stars: {}, fcKnown: {}, streak: 0 };
+  }
+
+  async function saveProgress(prog) {
+    await txStore(STORE_PROGRESS, "readwrite", (s) => s.put(prog));
+    return prog;
+  }
+
+  /**
+   * 自动同步官方内置题库（诊断学 / 预防医学 / 中国近现代史 / 无机及分析化学）
+   * - 仅在 http/https 下拉取 banks/manifest.json；
+   * - 保留用户所有刷题进度（progress 按 bankId 独立保存，绝不覆盖）；
+   * - forceRestore = true 时可一键恢复曾手动删除的官方题库。
+   */
+  async function syncOfficialBanks(forceRestore) {
+    if (!/^https?:$/i.test(location.protocol)) {
+      return { synced: 0, total: 0 };
+    }
+    if (forceRestore) {
+      saveDeletedOfficialSet(new Set());
+    }
+    const deletedSet = getDeletedOfficialSet();
+
+    let manifest;
+    try {
+      const resp = await fetch("banks/manifest.json", { cache: "no-cache" });
+      if (!resp.ok) return { synced: 0, total: 0 };
+      manifest = await resp.json();
+    } catch (e) {
+      return { synced: 0, total: 0 };
+    }
+
+    const entries = Array.isArray(manifest?.banks) ? manifest.banks : [];
+    let synced = 0;
+
+    for (const item of entries) {
+      if (!forceRestore && deletedSet.has(item.id)) continue;
+      const local = await getBank(item.id);
+      const needUpdate = !local || forceRestore || (local.officialVersion !== manifest.version);
+      if (!needUpdate) continue;
+
+      try {
+        const r = await fetch(item.file);
+        if (!r.ok) continue;
+        const bankData = await r.json();
+        bankData.isOfficial = true;
+        bankData.officialOrder = item.order || 99;
+        bankData.officialVersion = manifest.version;
+        await saveBank(bankData);
+        synced++;
+      } catch (e) {
+        console.warn("Official bank fetch failed:", item.file, e);
+      }
+    }
+
+    // 成功同步官方题库后，自动清理旧版 10 题占位演示库（让首页更清爽）
+    if (entries.length > 0) {
+      const demo = await getBank("demo_med_sprint_v1");
+      if (demo) {
+        await txStore(STORE_BANKS, "readwrite", (s) => s.delete("demo_med_sprint_v1"));
+      }
+    }
+
+    return { synced, total: entries.length };
+  }
+
+  async function ensureSeedData() {
+    await syncOfficialBanks(false);
+    const existing = await listBanks();
+    if (!existing.length) {
+      await saveBank(createDemoBank());
+    }
+  }
+
+  global.AppStore = {
+    genId,
+    getPrefs,
+    savePrefs,
+    getAIConfig,
+    saveAIConfig,
+    listBanks,
+    getBank,
+    saveBank,
+    deleteBank,
+    getProgress,
+    saveProgress,
+    syncOfficialBanks,
+    ensureSeedData,
+    createDemoBank
+  };
+})(window);

@@ -1,0 +1,31 @@
+{
+  "name": "万能期末冲刺刷题站",
+  "short_name": "冲刺刷题",
+  "description": "护眼极简通用大学生刷题 App：支持 Word/PDF/Excel/TXT 万能导题、全题型冲刺、题眼闪卡、AI 智能解析与离线刷题。",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F5F0E6",
+  "theme_color": "#2D6A4F",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

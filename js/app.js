@@ -1,0 +1,2822 @@
+/**
+ * app.js - 万能期末冲刺刷题站 主控制器
+ * 涵盖：多科目首页看板、6大题型刷题工作台、题眼闪卡、N天冲刺路线、错题雷达、
+ *       万能文件/文本导题向导、BYOK AI 批量/单题增强 & 零 Key 提示词接力。
+ */
+(function (global) {
+  const Store = global.AppStore;
+  const Parser = global.AppParser;
+  const AI = global.AppAI;
+  const Exporter = global.AppExporter;
+
+  let prefs = Store.getPrefs();
+  let banks = [];
+  let currentBank = null;
+  let progress = null;
+
+  // 刷题视图状态
+  let filtered = [];
+  let curIdx = 0;
+  let reciteMode = false;
+  let shuffleMode = false;
+  let dedupMode = false;
+  let showJump = false;
+  let multiDraft = new Set();
+  let subReveal = false;
+  let lastAiGrade = null; // { qId, result }
+  let loadingSingleAI = false;
+
+  // v3.2 黄金组合：4格秒懂 AI 精讲 + 变式自测 + 多轮问 AI 老师
+  let tipFreqMap = {};
+  let killerDraftMap = {}; // { [qId]: draftObj }
+  let variantMap = {};     // { [qId]: { loading, data, picked } }
+  let tutorState = { qId: null, messages: [], loading: false };
+
+  // 闪卡状态
+  let fcFiltered = [];
+  let fcIdx = 0;
+  let fcFlipped = false;
+  let fcOnlyTodo = false;
+
+  // 导入状态
+  let importAppendMode = false;
+  let pendingParse = null;
+  let aiAbortController = null;
+
+  // v2.0 移动端与 PWA 状态
+  let activeTabName = "quiz";
+  let mobileFiltersOpen = false;
+  let deferredInstallPrompt = null;
+  const PWA_DISMISS_KEY = "sqs_pwa_dismiss_v2";
+
+  // v2.1 修题编辑器与题目管理状态
+  let editingQId = null; // null 表示新增
+  let eqOptDrafts = [];  // ["选项1", "选项2", ...]
+  let eqAnsDraft = "";   // "C" / "ACD" / "A" / "B" / text
+  let mqFilter = "all";  // all | noans | nocue | warn | dup
+
+  function esc(s) {
+    return String(s || "").replace(/[&<>"]/g, (m) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"
+    }[m]));
+  }
+
+  function formatRichText(s) {
+    return esc(s).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  }
+
+  function rebuildTipFreqMap() {
+    tipFreqMap = {};
+    if (!currentBank || !Array.isArray(currentBank.questions)) return;
+    currentBank.questions.forEach((q) => {
+      const t = String(q.tip || "").trim();
+      if (t.length > 8) tipFreqMap[t] = (tipFreqMap[t] || 0) + 1;
+    });
+  }
+
+  function hasAIConfigured() {
+    const cfg = Store.getAIConfig();
+    return !!(cfg.apiKey || cfg.preset === "ollama");
+  }
+
+  function toast(msg, duration) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(window._toastTimer);
+    window._toastTimer = setTimeout(() => el.classList.remove("show"), duration || 2200);
+  }
+
+  function copyText(txt, okMsg) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => toast(okMsg || "✅ 已复制到剪贴板"));
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = txt;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      toast(okMsg || "✅ 已复制到剪贴板");
+    }
+  }
+
+  // ========= 主题 & 字号 =========
+  function setTheme(t) {
+    prefs.theme = t;
+    document.documentElement.setAttribute("data-theme", t === "warm" ? "" : t);
+    document.getElementById("thWarm").classList.toggle("active", t === "warm");
+    document.getElementById("thGreen").classList.toggle("active", t === "green");
+    document.getElementById("thDark").classList.toggle("active", t === "dark");
+    ["Warm", "Green", "Dark"].forEach((x) => {
+      const el = document.getElementById("shTh" + x);
+      if (el) el.classList.toggle("active", t === x.toLowerCase());
+    });
+    const metaTheme = document.getElementById("metaThemeColor");
+    if (metaTheme) {
+      const colorMap = { warm: "#F5F0E6", green: "#E7F0E7", dark: "#16181D" };
+      metaTheme.setAttribute("content", colorMap[t] || "#F5F0E6");
+    }
+    Store.savePrefs(prefs);
+  }
+
+  function setExactFont(px) {
+    prefs.fs = px;
+    document.documentElement.style.setProperty("--fs", px + "px");
+    Store.savePrefs(prefs);
+    toast("字号已调为 " + px + "px");
+  }
+
+  function stepFont(d) {
+    const sizes = [15, 17, 19, 21];
+    let idx = sizes.indexOf(prefs.fs);
+    if (idx < 0) idx = 1;
+    idx = Math.max(0, Math.min(sizes.length - 1, idx + d));
+    prefs.fs = sizes[idx];
+    document.documentElement.style.setProperty("--fs", prefs.fs + "px");
+    Store.savePrefs(prefs);
+    toast("字号已调为 " + prefs.fs + "px");
+  }
+
+  function refreshAITopBadge() {
+    const cfg = Store.getAIConfig();
+    const btn = document.getElementById("btnAICfgTop");
+    const ready = !!cfg.apiKey || cfg.preset === "ollama";
+    btn.textContent = ready ? "🤖 AI 已就绪" : "🤖 AI 配置";
+    btn.title = ready ? `当前模型：${cfg.model}` : "点击配置 API Key，解锁一键生成题眼/闪卡/计划";
+  }
+
+  // ========= 首页多科目看板 =========
+  async function goHome() {
+    currentBank = null;
+    progress = null;
+    document.body.classList.remove("in-pure-quiz");
+    document.getElementById("viewHome").style.display = "";
+    document.getElementById("viewHub").style.display = "none";
+    document.getElementById("viewQuizPure").style.display = "none";
+    document.getElementById("btnBackHome").style.display = "none";
+    document.getElementById("rankBadge").style.display = "none";
+    document.getElementById("brandTitle").textContent = "📚 万能期末冲刺刷题站";
+    await renderHome();
+  }
+
+  async function renderHome() {
+    banks = await Store.listBanks();
+    const grid = document.getElementById("bankGrid");
+    if (!banks.length) {
+      grid.innerHTML = `<div class="card" style="grid-column:1/-1;text-align:center;padding:42px 20px">
+        <div style="font-size:2.4rem;margin-bottom:8px">📥</div>
+        <strong>还没有题库，拖入一份 Word / PDF / Excel 马上开始刷题！</strong>
+        <div style="margin-top:14px"><button class="btn primary" onclick="App.openImportModal()">➕ 导入我的第一个题库</button></div>
+      </div>`;
+      return;
+    }
+
+    const cardsHtml = await Promise.all(banks.map(async (b) => {
+      const prog = await Store.getProgress(b.id);
+      const total = (b.questions || []).length;
+      const done = Object.keys(prog.answers || {}).length;
+      const ok = Object.values(prog.answers || {}).filter((x) => x.correct).length;
+      const wrong = Object.keys(prog.wrongSet || {}).length;
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      const stats = Parser.summarizeQuestions(b.questions || []);
+      const fcCnt = (b.flashcards || []).length;
+
+      const typeTags = [];
+      if (stats.byType.single + stats.byType.case + stats.byType.b1 > 0) {
+        typeTags.push(`单选 ${stats.byType.single + stats.byType.case + stats.byType.b1}`);
+      }
+      if (stats.byType.multi > 0) typeTags.push(`多选 ${stats.byType.multi}`);
+      if (stats.byType.judge > 0) typeTags.push(`判断 ${stats.byType.judge}`);
+      if (stats.byType.blank > 0) typeTags.push(`填空 ${stats.byType.blank}`);
+      if (stats.byType.short > 0) typeTags.push(`简答 ${stats.byType.short}`);
+
+      const cuePct = total ? Math.round((stats.withCue / total) * 100) : 0;
+      const officialBadge = b.isOfficial ? `<span class="c-badge official">🏛️ 官方内置</span>` : "";
+      const aiBadge = cuePct >= 60
+        ? `<span class="c-badge">✨ 满血版</span>`
+        : `<span class="c-badge muted">📄 基础版</span>`;
+
+      return `<article class="course">
+        <div class="c-head">
+          <span class="c-icon">${esc(b.icon || "📘")}</span>
+          <div class="c-badges">
+            ${officialBadge}
+            <span class="c-badge accent">${total} 题 · ${fcCnt} 闪卡</span>
+            ${aiBadge}
+          </div>
+        </div>
+        <h2 class="c-title">${esc(b.name)}</h2>
+        <p class="c-desc">${esc(b.desc || `收录 ${total} 题（有答案 ${stats.ansRate}%），内置 ${(b.plan || []).length} 天冲刺路线。`)}</p>
+        <div class="c-tags">
+          ${typeTags.map((t) => `<span class="c-tag">${t}</span>`).join("")}
+        </div>
+        <div class="prog-wrap">
+          <div>${done ? `本机进度：已刷 ${done}/${total} 题（对 ${ok} · 待清错题 ${wrong}）` : "本机进度：尚未开始"}</div>
+          <div class="prog-line"><div class="prog-fill" style="width:${pct}%"></div></div>
+        </div>
+        <div class="c-btns">
+          <button class="btn primary" onclick="App.openBankPure('${b.id}')">直接刷题 →</button>
+          <button class="btn" onclick="App.openBank('${b.id}','chapters')">进入科目大厅</button>
+        </div>
+        <div class="c-sub-btns">
+          <button class="mini-btn" onclick="App.openBankAndEnhance('${b.id}')">✨ AI 加工/接力</button>
+          <button class="mini-btn" onclick="App.exportBankById('${b.id}','html')">📤 导出独立HTML</button>
+          <button class="mini-btn" onclick="App.exportBankById('${b.id}','json')">📦 导出JSON</button>
+          <button class="mini-btn danger" style="margin-left:auto" onclick="App.deleteBankById('${b.id}')">🗑 删除</button>
+        </div>
+      </article>`;
+    }));
+
+    grid.innerHTML = cardsHtml.join("");
+  }
+
+  async function deleteBankById(id) {
+    const b = banks.find((x) => x.id === id);
+    if (!b) return;
+    if (!confirm(`确定删除题库《${b.name}》及其本机刷题记录吗？（删除前建议先导出 JSON 备份）`)) return;
+    await Store.deleteBank(id);
+    toast("已删除题库：" + b.name);
+    await renderHome();
+  }
+
+  async function exportBankById(id, format) {
+    const b = await Store.getBank(id);
+    if (!b) return;
+    if (format === "html") {
+      Exporter.exportStandaloneHTML(b);
+      toast("🎉 已生成独立单文件 HTML，发给同学点开即刷！");
+    } else {
+      Exporter.exportBankJSON(b);
+      toast("📦 已导出 JSON 题库包！");
+    }
+  }
+
+  async function openBankAndEnhance(id) {
+    await openBank(id, "chapters");
+    openEnhanceModal();
+  }
+
+  async function openBankPure(id) {
+    await openBank(id, "chapters");
+    enterPureQuiz();
+  }
+
+  // ========= 科目大厅（Level 2） & 纯净刷题页（Level 3） =========
+  async function openBank(id, hubTab) {
+    const b = await Store.getBank(id);
+    if (!b) { toast("未找到该题库"); return; }
+    currentBank = b;
+    progress = await Store.getProgress(b.id);
+
+    document.body.classList.remove("in-pure-quiz");
+    document.getElementById("viewHome").style.display = "none";
+    document.getElementById("viewQuizPure").style.display = "none";
+    document.getElementById("viewHub").style.display = "";
+    document.getElementById("btnBackHome").style.display = "";
+    document.getElementById("rankBadge").style.display = "";
+    document.getElementById("brandTitle").textContent = `${b.icon || "📘"} ${b.name}`;
+
+    reciteMode = false;
+    shuffleMode = false;
+    dedupMode = false;
+    showJump = false;
+    multiDraft.clear();
+    subReveal = false;
+    lastAiGrade = null;
+    killerDraftMap = {};
+    variantMap = {};
+    tutorState = { qId: null, messages: [], loading: false };
+    rebuildTipFreqMap();
+    ["btnRecite", "btnShuffle", "btnDedup"].forEach((x) => {
+      const el = document.getElementById(x);
+      if (el) el.classList.remove("on");
+    });
+
+    initFilters();
+    updateBankToolbar();
+    updateRankBadge();
+    applyFilter();
+    switchHubTab(hubTab === "quiz" ? "chapters" : (hubTab || "chapters"));
+    window.scrollTo({ top: 0 });
+  }
+
+  function updateBankToolbar() {
+    if (!currentBank || !progress) return;
+    const qs = currentBank.questions || [];
+    const stats = Parser.summarizeQuestions(qs);
+    const fcCnt = (currentBank.flashcards || []).length;
+    const planDays = (currentBank.plan || []).length;
+    const done = Object.keys(progress.answers || {}).length;
+    const ok = Object.values(progress.answers || {}).filter((x) => x.correct).length;
+    const wrongCnt = Object.keys(progress.wrongSet || {}).length;
+    const pct = qs.length ? Math.round((done / qs.length) * 100) : 0;
+
+    const elTitle = document.getElementById("hubTitle");
+    const elMeta = document.getElementById("hubMetaLine");
+    const elFill = document.getElementById("hubProgFill");
+    const elTxt = document.getElementById("hubProgTxt");
+    const elW = document.getElementById("hubWrongCnt");
+    if (elTitle) elTitle.textContent = currentBank.name;
+    if (elMeta) elMeta.textContent = `共 ${stats.total} 题 · ${fcCnt} 闪卡 · ${planDays} 天路线 · 已对 ${ok} 题`;
+    if (elFill) elFill.style.width = pct + "%";
+    if (elTxt) elTxt.textContent = `${done}/${qs.length} (${pct}%)`;
+    if (elW) elW.textContent = String(wrongCnt);
+
+    renderHubChapters();
+    syncHubFilterCount();
+  }
+
+  function renderHubChapters() {
+    const grid = document.getElementById("hubChapGrid");
+    if (!grid || !currentBank) return;
+    const qs = currentBank.questions || [];
+    const chaps = [...new Set(qs.map((q) => q.chapter))];
+    grid.innerHTML = chaps.map((c) => {
+      const list = qs.filter((q) => q.chapter === c);
+      const done = list.filter((q) => progress.answers[q.id]).length;
+      const ok = list.filter((q) => progress.answers[q.id]?.correct).length;
+      const pct = list.length ? Math.round((done / list.length) * 100) : 0;
+      const safeC = c.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      return `<button class="chap-card" onclick="App.openChapterPure('${safeC}')">
+        <div class="chap-card-top">
+          <span class="chap-card-name">${esc(c)}</span>
+          <span class="chap-card-cnt">${done}/${list.length} 题（对 ${ok}）</span>
+        </div>
+        <div class="chap-card-bar"><div style="width:${pct}%"></div></div>
+      </button>`;
+    }).join("");
+  }
+
+  function syncHubFilterCount() {
+    applyFilter();
+    const btn = document.getElementById("btnStartFiltered");
+    if (btn) btn.textContent = `开始刷这 ${filtered.length} 题 →`;
+  }
+
+  function openChapterPure(chapName) {
+    resetFilters();
+    document.getElementById("fChap").value = chapName;
+    enterPureQuiz();
+  }
+
+  function enterPureQuiz(overrides) {
+    if (!currentBank) return;
+    const o = overrides || {};
+    if (o.reset) resetFilters();
+    if (o.day !== undefined) document.getElementById("fDay").value = String(o.day);
+    if (o.chapter !== undefined) document.getElementById("fChap").value = o.chapter;
+    if (o.state !== undefined) {
+      ["fDay", "fChap", "fType"].forEach((id) => { document.getElementById(id).value = "all"; });
+      document.getElementById("fState").value = o.state;
+    }
+    if (typeof o.recite === "boolean") {
+      reciteMode = o.recite;
+      const b = document.getElementById("btnRecite");
+      if (b) b.classList.toggle("on", reciteMode);
+    }
+    if (typeof o.shuffle === "boolean") {
+      shuffleMode = o.shuffle;
+      const b = document.getElementById("btnShuffle");
+      if (b) b.classList.toggle("on", shuffleMode);
+    }
+
+    applyFilter(o.limit);
+    if (!filtered.length) {
+      toast("当前筛选条件下没有题目，已为你切换显示全部题目");
+      resetFilters();
+      applyFilter();
+    }
+
+    // 如果是常规「继续刷题」且无特殊筛选，自动定位到第一道未做题（体验超顺滑！）
+    if (!o.state && !o.keepIdx && !shuffleMode && document.getElementById("fState").value === "all") {
+      const firstTodo = filtered.findIndex((q) => !progress.answers[q.id]);
+      if (firstTodo > 0) curIdx = firstTodo;
+    }
+
+    document.body.classList.add("in-pure-quiz");
+    document.getElementById("viewHome").style.display = "none";
+    document.getElementById("viewHub").style.display = "none";
+    document.getElementById("viewQuizPure").style.display = "flex";
+    showJump = false;
+    renderQuiz();
+    window.scrollTo({ top: 0 });
+  }
+
+  function exitPureQuiz() {
+    closeQuizSheet();
+    document.body.classList.remove("in-pure-quiz");
+    document.getElementById("viewQuizPure").style.display = "none";
+    document.getElementById("viewHub").style.display = "";
+    updateBankToolbar();
+    if (activeTabName === "plan") renderPlan();
+    if (activeTabName === "wrong") renderWrong();
+    window.scrollTo({ top: 0 });
+  }
+
+  function openQuizSheet() {
+    syncQuizSheetState();
+    document.getElementById("sheetQuizMenu").classList.add("open");
+  }
+
+  function closeQuizSheet() {
+    const el = document.getElementById("sheetQuizMenu");
+    if (el) el.classList.remove("open");
+  }
+
+  function syncQuizSheetState() {
+    ["Warm", "Green", "Dark"].forEach((x) => {
+      const el = document.getElementById("shTh" + x);
+      if (el) el.classList.toggle("active", prefs.theme === x.toLowerCase());
+    });
+    const r = document.getElementById("shRecite");
+    const s = document.getElementById("shShuffle");
+    const d = document.getElementById("shDedup");
+    if (r) r.classList.toggle("active", reciteMode);
+    if (s) s.classList.toggle("active", shuffleMode);
+    if (d) d.classList.toggle("active", dedupMode);
+  }
+
+  function toggleCurrentStar() {
+    const q = filtered[curIdx];
+    if (q) toggleStar(q.id);
+  }
+  function editCurrentQuestion() {
+    const q = filtered[curIdx];
+    if (q) openEditQuestion(q.id);
+  }
+  function copyCurrentAskAI() {
+    const q = filtered[curIdx];
+    if (q) copyAskAI(q.id);
+  }
+  function redoCurrentQuestion() {
+    const q = filtered[curIdx];
+    if (q) redoOne(q.id);
+  }
+
+  function toggleMobileDrawer(forceState) {
+    const isOpen = typeof forceState === "boolean"
+      ? forceState
+      : !document.body.classList.contains("mobile-drawer-open");
+    document.body.classList.toggle("mobile-drawer-open", isOpen);
+    const btn = document.getElementById("btnMobileTools");
+    if (btn) btn.textContent = isOpen ? "✕ 收起" : "⚙️ 工具";
+  }
+
+  function updateRankBadge() {
+    if (!currentBank || !progress) return;
+    const total = currentBank.questions.length;
+    const ok = Object.values(progress.answers || {}).filter((x) => x.correct).length;
+    const pct = total ? ok / total : 0;
+    let title = "冲刺萌新";
+    if (pct >= 0.85 && ok >= 10) title = "满绩战神";
+    else if (pct >= 0.6 && ok >= 6) title = "高分稳过";
+    else if (pct >= 0.3 && ok >= 3) title = "渐入佳境";
+    const isNarrow = window.innerWidth <= 720;
+    document.getElementById("rankBadge").textContent = isNarrow
+      ? `${ok}/${total}对` + ((progress.streak || 0) >= 3 ? ` 🔥${progress.streak}` : "")
+      : `${title} · ${ok}/${total}对` + ((progress.streak || 0) >= 3 ? ` · 🔥${progress.streak}连击` : "");
+  }
+
+  async function saveProg() {
+    if (!progress) return;
+    await Store.saveProgress(progress);
+    updateRankBadge();
+  }
+
+  function initFilters() {
+    const qs = currentBank.questions || [];
+    const plan = currentBank.plan || [];
+    const fcs = currentBank.flashcards || [];
+
+    const fDay = document.getElementById("fDay");
+    fDay.innerHTML = `<option value="all">📅 全部天数 (${qs.length}题)</option>`;
+    const days = [...new Set(qs.map((q) => q.day))].sort((a, b) => a - b);
+    days.forEach((d) => {
+      const cnt = qs.filter((q) => q.day === d).length;
+      const p = plan.find((x) => x.day === d);
+      const opt = document.createElement("option");
+      opt.value = d;
+      opt.textContent = `Day ${d}${p ? "：" + p.title : ""} (${cnt}题)`;
+      fDay.appendChild(opt);
+    });
+
+    const fChap = document.getElementById("fChap");
+    fChap.innerHTML = `<option value="all">📚 全部章节</option>`;
+    [...new Set(qs.map((q) => q.chapter))].forEach((c) => {
+      const cnt = qs.filter((q) => q.chapter === c).length;
+      const opt = document.createElement("option");
+      opt.value = c;
+      opt.textContent = `${c} (${cnt}题)`;
+      fChap.appendChild(opt);
+    });
+
+    const fType = document.getElementById("fType");
+    fType.innerHTML = `<option value="all">🎯 全部题型</option>`;
+    const typeGroups = [
+      { key: "single_all", label: "单选题", fn: (q) => ["single", "case", "b1"].includes(q.type) },
+      { key: "multi", label: "多选题", fn: (q) => q.type === "multi" },
+      { key: "judge", label: "判断题", fn: (q) => q.type === "judge" },
+      { key: "blank", label: "填空题", fn: (q) => q.type === "blank" },
+      { key: "short", label: "简答/主观题", fn: (q) => q.type === "short" }
+    ];
+    typeGroups.forEach((tg) => {
+      const cnt = qs.filter(tg.fn).length;
+      if (cnt > 0) {
+        const opt = document.createElement("option");
+        opt.value = tg.key;
+        opt.textContent = `${tg.label} (${cnt}题)`;
+        fType.appendChild(opt);
+      }
+    });
+
+    const fcSel = document.getElementById("fcCat");
+    fcSel.innerHTML = `<option value="all">全部模块 (${fcs.length}张)</option>`;
+    [...new Set(fcs.map((x) => x.cat))].forEach((c) => {
+      const cnt = fcs.filter((x) => x.cat === c).length;
+      const opt = document.createElement("option");
+      opt.value = c;
+      opt.textContent = `${c} (${cnt}张)`;
+      fcSel.appendChild(opt);
+    });
+  }
+
+  function applyFilter(limitN) {
+    if (!currentBank) return;
+    const qs = currentBank.questions || [];
+    const d = document.getElementById("fDay").value;
+    const c = document.getElementById("fChap").value;
+    const t = document.getElementById("fType").value;
+    const st = document.getElementById("fState").value;
+
+    filtered = qs.filter((q) => {
+      if (d !== "all" && String(q.day) !== d) return false;
+      if (c !== "all" && q.chapter !== c) return false;
+      if (t === "single_all" && !["single", "case", "b1"].includes(q.type)) return false;
+      if (t !== "all" && t !== "single_all" && q.type !== t) return false;
+      if (dedupMode && q.dup) return false;
+      if (st === "todo" && progress.answers[q.id]) return false;
+      if (st === "wrong" && !progress.wrongSet[q.id]) return false;
+      if (st === "star" && !progress.stars[q.id]) return false;
+      if (st === "warn" && !q.warn) return false;
+      if (st === "nocue" && (q.cue || q.tip)) return false;
+      return true;
+    });
+
+    if (shuffleMode) {
+      filtered = [...filtered].sort(() => Math.random() - 0.5);
+    }
+    if (limitN && filtered.length > limitN) {
+      filtered = filtered.slice(0, limitN);
+    }
+    curIdx = 0;
+    multiDraft.clear();
+    subReveal = false;
+    lastAiGrade = null;
+    updateMobileFilterSummary();
+    renderQuiz();
+  }
+
+  function toggleMobileFilters() {
+    mobileFiltersOpen = !mobileFiltersOpen;
+    const bar = document.getElementById("quizFilterBar");
+    const btn = document.getElementById("btnMobileFilter");
+    if (bar) bar.classList.toggle("mobile-collapsed", !mobileFiltersOpen);
+    if (btn) btn.textContent = mobileFiltersOpen ? "🔍 收起筛选栏 ▴" : "🔍 筛选章节 / 题型 / 模式 ▾";
+  }
+
+  function updateMobileFilterSummary() {
+    const el = document.getElementById("mobileFilterSummary");
+    if (!el || !currentBank) return;
+    const parts = [];
+    const d = document.getElementById("fDay").value;
+    const c = document.getElementById("fChap").value;
+    const t = document.getElementById("fType").value;
+    const st = document.getElementById("fState").value;
+    if (d !== "all") parts.push(`Day ${d}`);
+    if (c !== "all") parts.push(c);
+    if (t !== "all") {
+      const sel = document.getElementById("fType");
+      parts.push(sel.options[sel.selectedIndex]?.textContent.replace(/\s*\(\d+题\)/, "") || t);
+    }
+    if (st !== "all") {
+      const stMap = { todo: "未做", wrong: "错题", star: "收藏", warn: "争议", nocue: "缺解析" };
+      parts.push(stMap[st] || st);
+    }
+    if (reciteMode) parts.push("背题");
+    if (shuffleMode) parts.push("乱序");
+    if (dedupMode) parts.push("去重");
+    el.textContent = parts.length ? `${parts.join(" · ")} (${filtered.length}题)` : `全部 (${filtered.length}题)`;
+  }
+
+  function resetFilters() {
+    ["fDay", "fChap", "fType", "fState"].forEach((id) => {
+      document.getElementById(id).value = "all";
+    });
+    applyFilter();
+  }
+
+  function toggleRecite() {
+    reciteMode = !reciteMode;
+    const b = document.getElementById("btnRecite");
+    if (b) b.classList.toggle("on", reciteMode);
+    syncQuizSheetState();
+    renderQuiz();
+  }
+  function toggleShuffle() {
+    shuffleMode = !shuffleMode;
+    const b = document.getElementById("btnShuffle");
+    if (b) b.classList.toggle("on", shuffleMode);
+    syncQuizSheetState();
+    applyFilter();
+  }
+  function toggleDedup() {
+    dedupMode = !dedupMode;
+    const b = document.getElementById("btnDedup");
+    if (b) b.classList.toggle("on", dedupMode);
+    syncQuizSheetState();
+    applyFilter();
+  }
+  function startMock50() {
+    resetFilters();
+    const limit = Math.min(50, (currentBank.questions || []).length);
+    enterPureQuiz({ shuffle: true, limit });
+    toast(`已开启随机 ${limit} 题冲刺模考`);
+  }
+
+  // ========= 6 大题型刷题渲染 =========
+  function getBlankSlotsCount(q) {
+    const ansParts = String(q.ans || "").split(/[；;|｜\n]+/).map((s) => s.trim()).filter(Boolean);
+    const stemSlots = (String(q.stem || "").match(/_{2,}|（\s*）|\(\s*\)/g) || []).length;
+    return Math.max(1, Math.min(6, Math.max(ansParts.length, stemSlots)));
+  }
+
+  function normalizeBlankText(s) {
+    return String(s || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s，,。\.、;；:：（）()【】\[\]]+/g, "");
+  }
+
+  function renderQuiz() {
+    const host = document.getElementById("quizHost");
+    const counterEl = document.getElementById("pureCounter");
+    const fillEl = document.getElementById("pureProgFill");
+    const starEl = document.getElementById("pureStarBtn");
+
+    if (!filtered.length) {
+      if (counterEl) counterEl.textContent = "0 / 0";
+      if (fillEl) fillEl.style.width = "0%";
+      host.innerHTML = `<div style="text-align:center;padding:56px 20px">
+        <strong style="font-size:1.05rem">当前条件下没有题目了</strong>
+        <div style="color:var(--muted);margin:10px 0 22px;font-size:0.9rem">可以返回科目大厅切换章节，或恢复全部题目。</div>
+        <button class="btn primary" onclick="App.resetFilters();App.renderQuiz()">恢复显示全部 ${(currentBank.questions || []).length} 题</button>
+      </div>`;
+      return;
+    }
+
+    const q = filtered[curIdx];
+    const rec = progress.answers[q.id];
+    const revealed = reciteMode || !!rec || subReveal;
+    const pct = Math.round(((curIdx + 1) / filtered.length) * 100);
+    const starred = !!progress.stars[q.id];
+
+    if (counterEl) counterEl.textContent = `${curIdx + 1} / ${filtered.length}`;
+    if (fillEl) fillEl.style.width = pct + "%";
+    if (starEl) {
+      starEl.textContent = starred ? "★" : "☆";
+      starEl.classList.toggle("starred", starred);
+    }
+
+    let sharedHtml = "";
+    if (q.shared) {
+      sharedHtml = `<div class="shared-box"><span class="shared-label">共用病例 / 材料</span>${esc(q.shared)}</div>`;
+    } else if (q.b1) {
+      sharedHtml = `<div class="shared-box"><span class="shared-label">${esc(q.b1)}</span></div>`;
+    }
+
+    let bodyHtml = "";
+    if (q.type === "blank") {
+      const slotCnt = getBlankSlotsCount(q);
+      const savedArr = (rec && Array.isArray(rec.blankInputs)) ? rec.blankInputs : [];
+      const inputsHtml = Array.from({ length: slotCnt }).map((_, i) => `
+        <div class="blank-row">
+          <span class="blank-badge">空 ${i + 1}</span>
+          <input type="text" class="text-input blank-inp" data-bidx="${i}" value="${esc(savedArr[i] || "")}" ${rec ? "disabled" : ""} placeholder="输入第 ${i + 1} 空答案..." />
+        </div>
+      `).join("");
+      bodyHtml = `<div class="sub-area">
+        <div class="blank-inputs">${inputsHtml}</div>
+        <div class="sub-actions">
+          ${!revealed ? `<button class="btn primary" onclick="App.submitBlank()">核对答案</button><button class="btn" onclick="App.revealSubjective()">查看答案</button>` : ""}
+          ${revealed && !rec ? `<button class="btn ok sm" onclick="App.rateSubjective(true)">算我答对</button><button class="btn err sm" onclick="App.rateSubjective(false)">加入错题</button>` : ""}
+        </div>
+      </div>`;
+    } else if (q.type === "short") {
+      const hasKey = !!(Store.getAIConfig().apiKey || Store.getAIConfig().preset === "ollama");
+      bodyHtml = `<div class="sub-area">
+        <textarea class="text-area" id="shortAnswerInp" rows="4" ${rec ? "disabled" : ""} placeholder="可在此列出答题要点，再点下方查看参考答案自评...">${esc(rec ? rec.userText || "" : "")}</textarea>
+        <div class="sub-actions">
+          ${!revealed ? `<button class="btn primary" onclick="App.revealSubjective()">查看参考要点</button>` : ""}
+          ${revealed && !rec ? `
+            <button class="btn ok" onclick="App.rateSubjective(true)">已掌握</button>
+            <button class="btn err" onclick="App.rateSubjective(false)">没背熟 · 入错题</button>
+          ` : ""}
+          ${hasKey ? `<button class="btn sm" onclick="App.aiGradeShort()">AI 批改打分</button>` : ""}
+        </div>
+        ${lastAiGrade && lastAiGrade.qId === q.id ? renderAiGradeBox(lastAiGrade.result) : ""}
+      </div>`;
+    } else {
+      const isMulti = q.type === "multi";
+      const isJudge = q.type === "judge";
+      const ansSet = new Set(String(q.ans || "").toUpperCase().match(/[A-F]/g) || []);
+      const chosenSet = new Set(String(rec ? rec.choice : "").toUpperCase().match(/[A-F]/g) || []);
+
+      const multiHintHtml = isMulti && !revealed
+        ? `<div class="multi-hint">多选题：勾选全部正确项后点提交</div>`
+        : "";
+
+      const optsHtml = (q.opts || []).map((o, i) => {
+        const L = String.fromCharCode(65 + i);
+        const cleanText = o.replace(/^[A-Z][\.．、\)\）]\s*/i, "");
+        let cls = "pure-opt" + (isMulti ? " multi-box" : "");
+        if (revealed) {
+          cls += " locked";
+          if (ansSet.has(L)) {
+            cls += " correct";
+            if (isMulti && rec && !chosenSet.has(L)) cls += " missed";
+          } else if (chosenSet.has(L)) {
+            cls += " wrong";
+          }
+        } else if (isMulti && multiDraft.has(L)) {
+          cls += " selected";
+        }
+        return `<button class="${cls}" onclick="App.pickOpt('${L}')">
+          <span class="opt-key">${L}</span>
+          <span>${esc(cleanText)}</span>
+        </button>`;
+      }).join("");
+
+      const multiSubmitHtml = isMulti && !revealed
+        ? `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" onclick="App.submitMulti()">提交多选（已选：${[...multiDraft].sort().join("") || "无"}）</button>
+            <button class="btn" onclick="App.clearMultiDraft()">清空</button>
+          </div>`
+        : "";
+
+      bodyHtml = `${multiHintHtml}<div class="pure-opts ${isJudge ? "judge-grid" : ""}">${optsHtml}</div>${multiSubmitHtml}`;
+    }
+
+    // 解析区（仅答完或背题时出现；支持 4 格秒懂 AI 精讲 + 变式自测 + 追问老师）
+    let expHtml = "";
+    if (revealed) {
+      let headCls = "pure-exp-head";
+      const ansDisplay = q.type === "judge"
+        ? (q.ans === "A" ? "A. 正确" : q.ans === "B" ? "B. 错误" : (q.ans || "暂无"))
+        : (q.ans || "暂无标答");
+      let headTxt = `参考答案：${ansDisplay}`;
+      let isErr = false;
+      if (rec) {
+        headCls += rec.correct ? " ok" : " err";
+        isErr = !rec.correct;
+        if (q.type === "blank" || q.type === "short") {
+          headTxt = rec.correct ? "已掌握" : "已收录进错题本";
+        } else {
+          headTxt = rec.correct
+            ? `回答正确 · ${ansDisplay}`
+            : `选了 ${rec.choice}，正确答案：${ansDisplay}`;
+        }
+      }
+
+      const unsavedDraft = killerDraftMap[q.id] || null;
+      const activeKiller = unsavedDraft || q.aiKiller || null;
+      const isGenericTip = !!(q.tip && q.tip.length > 8 && (tipFreqMap[q.tip] || 0) >= 5 && !activeKiller);
+      const curStyle = prefs.tutorStyle || "killer";
+      const styleOptsHtml = Object.values(AI.TUTOR_STYLES || {}).map((st) =>
+        `<option value="${st.id}" ${st.id === curStyle ? "selected" : ""}>${esc(st.short)}</option>`
+      ).join("");
+
+      const legacyExpHtml = activeKiller ? "" : `
+        ${isGenericTip ? `<div class="generic-tip-badge">章节通用速览 · 点下方 AI 补本题专属精讲</div>` : ""}
+        ${q.cue ? `<div class="pure-exp-line"><span class="pure-exp-k">题眼</span>${esc(q.cue)}</div>` : ""}
+        ${q.tip ? `<div class="pure-exp-line"><span class="pure-exp-k">秒选</span>${esc(q.tip)}</div>` : ""}
+        ${q.origExp ? `<div class="pure-exp-line" style="color:var(--muted)"><span class="pure-exp-k">解析</span>${esc(q.origExp)}</div>` : ""}
+      `;
+
+      const killerHtml = activeKiller ? renderKillerCard(q, activeKiller, !!unsavedDraft) : "";
+      const savedNoteHtml = q.tutorNote
+        ? `<div class="tutor-saved-note"><strong style="color:var(--primary)">📌 我的追问笔记</strong>\n${formatRichText(q.tutorNote)}</div>`
+        : "";
+
+      expHtml = `<div class="pure-explain ${isErr ? "is-err" : ""}">
+        <div class="${headCls}">${esc(headTxt)}</div>
+        ${(q.type === "blank" || q.type === "short") ? `<div class="pure-exp-line"><span class="pure-exp-k">参考答案</span>${esc(ansDisplay)}</div>` : ""}
+        ${legacyExpHtml}
+        ${q.solImg ? `<div class="sol-img-wrap"><img class="sol-img" src="${esc(q.solImg)}" alt="原卷解答图" loading="lazy" onclick="App.openImgLightbox('${esc(q.solImg)}')" /></div>` : ""}
+        ${q.warn && !activeKiller ? `<div class="warn-banner">${esc(q.warn)}</div>` : ""}
+        <div class="ai-exp-bar">
+          <button class="ai-pill-btn ${activeKiller ? "" : "primary"}" ${loadingSingleAI ? "disabled" : ""} onclick="App.generateSingleAI('${q.id}')">
+            ${loadingSingleAI ? "⏳ 正在写秒懂精讲..." : (activeKiller ? "↻ 换风格重讲" : "✨ AI 补精讲")}
+          </button>
+          <button class="ai-pill-btn accent" onclick="App.openTutorSheet('${q.id}')">💬 追问老师</button>
+          <select class="ai-style-sel" title="切换 AI 讲题风格" onchange="App.setTutorStyle(this.value)">${styleOptsHtml}</select>
+        </div>
+        ${killerHtml}
+        ${savedNoteHtml}
+      </div>`;
+    }
+
+    let jumpHtml = "";
+    if (showJump) {
+      jumpHtml = `<div class="jump-grid">` + filtered.map((item, idx) => {
+        const a = progress.answers[item.id];
+        let c = "j-dot";
+        if (idx === curIdx) c += " cur";
+        if (a) c += a.correct ? " ok" : " err";
+        return `<div class="${c}" onclick="App.goIdx(${idx})">${item.num}</div>`;
+      }).join("") + `</div>`;
+    }
+
+    const typeTxt = q.typeLabel || Parser.TYPE_LABELS[q.type] || "题目";
+    const metaRight = [reciteMode ? "背题模式" : "", q.warn ? "有争议提醒" : ""].filter(Boolean).join(" · ");
+
+    host.innerHTML = `<div class="pure-q-wrap">
+      <div class="pure-q-meta">
+        <span>${esc(typeTxt)} · ${esc(q.chapter)}</span>
+        ${metaRight ? `<span style="color:var(--accent)">${esc(metaRight)}</span>` : ""}
+      </div>
+      ${sharedHtml}
+      <h2 class="pure-q-stem">${esc(q.stem)}</h2>
+      ${q.qImg ? `<div class="q-img-wrap"><img class="q-img" src="${esc(q.qImg)}" alt="试题配图" loading="lazy" onclick="App.openImgLightbox('${esc(q.qImg)}')" /></div>` : ""}
+      ${bodyHtml}
+      <div class="pure-nav">
+        <button class="pure-nav-btn" onclick="App.move(-1)" ${curIdx === 0 ? "disabled" : ""}>上一题</button>
+        <button class="pure-nav-btn primary" onclick="App.move(1)" ${curIdx === filtered.length - 1 ? "disabled" : ""}>${curIdx === filtered.length - 1 ? "已到最后一题" : "下一题"}</button>
+      </div>
+      ${expHtml}
+      ${jumpHtml}
+    </div>`;
+  }
+
+  function renderAiGradeBox(r) {
+    return `<div class="ai-grade-box">
+      <strong>🤖 AI 阅卷得分：${r.score ?? "-"} 分 ${r.pass ? "✅ 达标" : "⚠️ 建议再背"}</strong>
+      ${r.matched && r.matched.length ? `<div style="margin-top:4px;color:var(--ok)">✓ 踩中要点：${esc(r.matched.join("；"))}</div>` : ""}
+      ${r.missed && r.missed.length ? `<div style="margin-top:4px;color:var(--err)">✗ 遗漏/偏差：${esc(r.missed.join("；"))}</div>` : ""}
+      ${r.comment ? `<div style="margin-top:4px;color:var(--muted)">💡 建议：${esc(r.comment)}</div>` : ""}
+    </div>`;
+  }
+
+  async function pickOpt(L) {
+    const q = filtered[curIdx];
+    if (!q || reciteMode || progress.answers[q.id]) return;
+    if (q.type === "multi") {
+      if (multiDraft.has(L)) multiDraft.delete(L);
+      else multiDraft.add(L);
+      renderQuiz();
+      return;
+    }
+    const ok = q.ans ? (L === q.ans) : true;
+    progress.answers[q.id] = { choice: L, correct: ok };
+    if (ok) {
+      progress.streak = (progress.streak || 0) + 1;
+      delete progress.wrongSet[q.id];
+    } else {
+      progress.streak = 0;
+      progress.wrongSet[q.id] = true;
+    }
+    await saveProg();
+    renderQuiz();
+  }
+
+  function clearMultiDraft() {
+    multiDraft.clear();
+    renderQuiz();
+  }
+
+  async function submitMulti() {
+    const q = filtered[curIdx];
+    if (!q || !multiDraft.size) { toast("请至少勾选一个选项"); return; }
+    const choice = [...multiDraft].sort().join("");
+    const target = Parser.normalizeChoiceAns(q.ans);
+    const ok = target ? (choice === target) : true;
+    progress.answers[q.id] = { choice, correct: ok };
+    if (ok) {
+      progress.streak = (progress.streak || 0) + 1;
+      delete progress.wrongSet[q.id];
+    } else {
+      progress.streak = 0;
+      progress.wrongSet[q.id] = true;
+    }
+    multiDraft.clear();
+    await saveProg();
+    renderQuiz();
+  }
+
+  async function submitBlank() {
+    const q = filtered[curIdx];
+    const inputs = [...document.querySelectorAll(".blank-inp")].map((el) => el.value.trim());
+    const ansParts = String(q.ans || "").split(/[；;|｜\n]+/).map((s) => s.trim()).filter(Boolean);
+    if (!inputs.some(Boolean)) {
+      subReveal = true;
+      renderQuiz();
+      return;
+    }
+    let allMatch = ansParts.length > 0;
+    for (let i = 0; i < ansParts.length; i++) {
+      const userNorm = normalizeBlankText(inputs[i] || "");
+      // 支持标答里用 "或" / "/" 给出同义词，如 "费城（或Ph）"
+      const alts = ansParts[i].split(/[\/]|或|[（(]或/).map((a) => normalizeBlankText(a)).filter(Boolean);
+      const hit = alts.some((a) => userNorm === a || (a.length >= 2 && userNorm.includes(a)));
+      if (!hit) { allMatch = false; break; }
+    }
+    if (allMatch) {
+      progress.answers[q.id] = { choice: inputs.join("；"), blankInputs: inputs, correct: true };
+      progress.streak = (progress.streak || 0) + 1;
+      delete progress.wrongSet[q.id];
+      await saveProg();
+      toast("✅ 全部填对！");
+    } else {
+      subReveal = true;
+      toast("请对照标准答案确认（如意思一致可手动点「算我答对」）", 2600);
+    }
+    renderQuiz();
+  }
+
+  function revealSubjective() {
+    subReveal = true;
+    renderQuiz();
+  }
+
+  async function rateSubjective(ok) {
+    const q = filtered[curIdx];
+    const blankInps = [...document.querySelectorAll(".blank-inp")].map((el) => el.value.trim());
+    const shortTxt = document.getElementById("shortAnswerInp")?.value || "";
+    progress.answers[q.id] = {
+      choice: ok ? "已掌握" : "没背熟",
+      blankInputs: blankInps.length ? blankInps : undefined,
+      userText: shortTxt,
+      correct: ok
+    };
+    if (ok) {
+      progress.streak = (progress.streak || 0) + 1;
+      delete progress.wrongSet[q.id];
+    } else {
+      progress.streak = 0;
+      progress.wrongSet[q.id] = true;
+    }
+    subReveal = false;
+    await saveProg();
+    renderQuiz();
+  }
+
+  async function aiGradeShort() {
+    const q = filtered[curIdx];
+    const userTxt = document.getElementById("shortAnswerInp")?.value.trim();
+    if (!userTxt) { toast("请先在输入框写下你的答题要点再让 AI 批改"); return; }
+    const cfg = Store.getAIConfig();
+    toast("🤖 AI 阅卷中...");
+    try {
+      const res = await AI.gradeShortAnswer(q, userTxt, cfg);
+      lastAiGrade = { qId: q.id, result: res };
+      subReveal = true;
+      renderQuiz();
+    } catch (e) {
+      toast("❌ AI 批改失败：" + e.message, 3500);
+    }
+  }
+
+  function renderKillerCard(q, k, isUnsaved) {
+    const matchBadge = q.ans
+      ? (k.ansMatch
+        ? `<span class="killer-badge ok">与题库一致</span>`
+        : `<span class="killer-badge warn">⚠️ 参考 ${esc(k.refAns)} · 与题库不同</span>`)
+      : `<span class="killer-badge ok">AI 补全答案：${esc(k.refAns)}</span>`;
+
+    const snipeTitle = k.userChoice ? `🎯 狙击错选 ${esc(k.userChoice)}` : "🎯 防坑排雷";
+    const tenItems = Array.isArray(k.masterTen) && k.masterTen.length
+      ? `<div class="killer-block">
+          <div class="killer-bk-lbl">🚀 做一通十（同考法全家桶）</div>
+          <ul class="killer-ten-list">${k.masterTen.map((t) => `<li>${formatRichText(t)}</li>`).join("")}</ul>
+        </div>`
+      : "";
+
+    const vState = variantMap[q.id];
+    const variantHtml = renderVariantCard(q.id, vState);
+
+    return `<div class="killer-card">
+      <div class="killer-head">
+        <span class="killer-title">${isUnsaved ? "✨ AI 精讲草稿" : "✨ AI 精讲"} · ${esc(k.styleShort || "秒杀派")}</span>
+        <div class="killer-meta-badges">
+          ${matchBadge}
+          <span class="killer-badge">可信度 ${esc(k.confidence || "高")}</span>
+        </div>
+      </div>
+
+      ${k.killer ? `<div class="killer-block is-killer">
+        <div class="killer-bk-lbl">⚡ 秒杀大招</div>
+        <div class="killer-bk-val">${formatRichText(k.killer)}</div>
+      </div>` : ""}
+
+      ${k.plain ? `<div class="killer-block">
+        <div class="killer-bk-lbl">🧠 一句人话</div>
+        <div class="killer-bk-val" style="font-weight:500">${formatRichText(k.plain)}</div>
+      </div>` : ""}
+
+      ${k.snipe ? `<div class="killer-block is-snipe">
+        <div class="killer-bk-lbl">${snipeTitle}</div>
+        <div class="killer-bk-val" style="font-weight:500">${formatRichText(k.snipe)}</div>
+      </div>` : ""}
+
+      ${tenItems}
+      ${k.warn ? `<div class="warn-banner" style="margin-top:0">${esc(k.warn)}</div>` : ""}
+
+      <div class="killer-actions">
+        ${isUnsaved
+          ? `<button class="ai-pill-btn primary" onclick="App.saveKillerToQuestion('${q.id}')">✓ 保存到本题</button>`
+          : `<span class="killer-badge ok">✓ 已保存至本题</span>`
+        }
+        <button class="ai-pill-btn" onclick="App.saveKillerFlashcard('${q.id}')">⚡ 收进闪卡</button>
+        <button class="ai-pill-btn" ${vState && vState.loading ? "disabled" : ""} onclick="App.runVariantTest('${q.id}')">
+          ${vState && vState.loading ? "⏳ 出题中..." : "🎲 变式自测"}
+        </button>
+      </div>
+      ${isUnsaved ? `<div class="killer-save-note">保存时只更新本题解析，不会覆盖题库原标答</div>` : ""}
+      ${variantHtml}
+    </div>`;
+  }
+
+  function renderVariantCard(qId, vState) {
+    if (!vState || (!vState.loading && !vState.data)) return "";
+    if (vState.loading) {
+      return `<div class="variant-card"><div class="variant-head"><span>🎲 正在为你现编一道同考点变式小题...</span></div></div>`;
+    }
+    const d = vState.data;
+    const picked = vState.picked || "";
+    const optsHtml = (d.opts || []).map((o, i) => {
+      const L = String.fromCharCode(65 + i);
+      let cls = "variant-opt";
+      if (picked) {
+        if (L === d.ans) cls += " ok";
+        else if (L === picked) cls += " err";
+      }
+      return `<button class="${cls}" ${picked ? "disabled" : ""} onclick="App.pickVariantOpt('${qId}','${L}')">${esc(o)}</button>`;
+    }).join("");
+
+    const resHtml = picked
+      ? `<div class="variant-res">
+          <strong style="color:${picked === d.ans ? "var(--ok)" : "var(--err)"}">${picked === d.ans ? "🎉 变式秒杀！这串考点真的通了！" : `选了 ${picked}，正确答案 ${d.ans}`}</strong>
+          <div style="margin-top:4px">${formatRichText(d.explain)}</div>
+          <div style="margin-top:7px"><button class="mini-btn" onclick="App.runVariantTest('${qId}')">🎲 再来一道变式题</button></div>
+        </div>`
+      : "";
+
+    return `<div class="variant-card">
+      <div class="variant-head">
+        <span>🎲 同考点变式自测（验证做一通十）</span>
+        <button class="mini-btn" onclick="App.closeVariantTest('${qId}')">收起</button>
+      </div>
+      <div class="variant-stem">${esc(d.stem)}</div>
+      <div class="variant-opts">${optsHtml}</div>
+      ${resHtml}
+    </div>`;
+  }
+
+  function setTutorStyle(styleId) {
+    prefs.tutorStyle = styleId;
+    Store.savePrefs(prefs);
+    const st = (AI.TUTOR_STYLES || {})[styleId];
+    if (st) toast(`已切换为「${st.label}」，点 AI 补精讲生效`);
+  }
+
+  async function generateSingleAI(qId) {
+    const cfg = Store.getAIConfig();
+    if (!hasAIConfigured()) {
+      toast("填一次千问 / DeepSeek Key 即可秒出 4 格精讲（单题不到 2 厘钱）", 3200);
+      openAICfgModal();
+      return;
+    }
+    const q = currentBank.questions.find((x) => x.id === qId);
+    if (!q) return;
+    const rec = progress.answers[q.id];
+    const userChoice = rec && rec.choice ? rec.choice : "";
+    loadingSingleAI = true;
+    renderQuiz();
+    try {
+      const res = await AI.explainQuestionKiller(q, currentBank.name, cfg, {
+        userChoice,
+        style: prefs.tutorStyle || "killer"
+      });
+      killerDraftMap[q.id] = res;
+      toast("✨ 4 格秒懂精讲已生成！满意可点「保存到本题」");
+    } catch (e) {
+      toast("❌ 生成失败：" + e.message, 3800);
+    } finally {
+      loadingSingleAI = false;
+      renderQuiz();
+    }
+  }
+
+  async function saveKillerToQuestion(qId) {
+    const q = currentBank.questions.find((x) => x.id === qId);
+    const draft = killerDraftMap[qId];
+    if (!q || !draft) return;
+    q.aiKiller = { ...draft };
+    if (draft.killer) q.cue = draft.killer;
+    if (draft.plain) q.tip = draft.plain;
+    if (!q.ans && draft.refAns) q.ans = draft.refAns;
+    if (draft.warn) q.warn = draft.warn;
+    currentBank.aiEnhanced = true;
+    delete killerDraftMap[qId];
+    await Store.saveBank(currentBank);
+    rebuildTipFreqMap();
+    updateBankToolbar();
+    renderQuiz();
+    toast("✅ 已永久保存到本题！");
+  }
+
+  async function saveKillerFlashcard(qId) {
+    const q = currentBank.questions.find((x) => x.id === qId);
+    const k = killerDraftMap[qId] || (q && q.aiKiller);
+    if (!q || !k) return;
+    const front = (k.cardFront || q.stem.slice(0, 32)).trim();
+    const tenTxt = Array.isArray(k.masterTen) && k.masterTen.length
+      ? "\n" + k.masterTen.map((t) => "• " + t).join("\n")
+      : "";
+    const back = (k.cardBack || `⚡ ${k.killer}\n🧠 ${k.plain}${tenTxt}`).trim();
+    currentBank.flashcards = currentBank.flashcards || [];
+    if (currentBank.flashcards.some((f) => f.front === front)) {
+      toast("这张大招闪卡已经在闪卡库里啦！");
+      return;
+    }
+    currentBank.flashcards.unshift({
+      cat: q.chapter || "AI大招速记",
+      front,
+      back
+    });
+    await Store.saveBank(currentBank);
+    initFilters();
+    updateBankToolbar();
+    toast("⚡ 已收进「题眼闪卡」，考前坐地铁直接翻！");
+  }
+
+  async function runVariantTest(qId) {
+    if (!hasAIConfigured()) {
+      toast("请先填一次千问 / DeepSeek Key 再开启变式自测", 2800);
+      openAICfgModal();
+      return;
+    }
+    const q = currentBank.questions.find((x) => x.id === qId);
+    if (!q) return;
+    const activeKiller = killerDraftMap[qId] || q.aiKiller || null;
+    variantMap[qId] = { loading: true, data: null, picked: "" };
+    renderQuiz();
+    try {
+      const data = await AI.generateVariantQuestion(q, currentBank.name, Store.getAIConfig(), activeKiller);
+      variantMap[qId] = { loading: false, data, picked: "" };
+    } catch (e) {
+      delete variantMap[qId];
+      toast("❌ 变式题生成失败：" + e.message, 3500);
+    }
+    renderQuiz();
+  }
+
+  function pickVariantOpt(qId, letter) {
+    const st = variantMap[qId];
+    if (!st || !st.data || st.picked) return;
+    st.picked = letter;
+    renderQuiz();
+  }
+
+  function closeVariantTest(qId) {
+    delete variantMap[qId];
+    renderQuiz();
+  }
+
+  // ========= 多轮「问 AI 老师」追问抽屉 =========
+  function openTutorSheet(qId) {
+    const q = currentBank && currentBank.questions.find((x) => x.id === qId);
+    if (!q) return;
+    if (tutorState.qId !== q.id) {
+      tutorState = { qId: q.id, messages: [], loading: false };
+    }
+    const el = document.getElementById("sheetTutor");
+    if (el) el.classList.add("open");
+    renderTutorBody();
+  }
+
+  function closeTutorSheet() {
+    const el = document.getElementById("sheetTutor");
+    if (el) el.classList.remove("open");
+  }
+
+  function clearTutorChat() {
+    tutorState.messages = [];
+    tutorState.loading = false;
+    renderTutorBody();
+  }
+
+  function renderTutorBody() {
+    const host = document.getElementById("tutorBody");
+    const sendBtn = document.getElementById("tutorSendBtn");
+    if (!host || !currentBank) return;
+    const q = currentBank.questions.find((x) => x.id === tutorState.qId);
+    if (!q) return;
+    const rec = progress.answers[q.id];
+    const hasKey = hasAIConfigured();
+
+    const chips = [];
+    if (rec && !rec.correct && rec.choice && q.ans) {
+      chips.push(`为什么不选 ${rec.choice}？它和 ${q.ans} 本质差在哪？`);
+    }
+    chips.push("用生活里的大白话例子再讲一遍");
+    chips.push("编个顺口溜/谐音梗帮我 3 秒记住");
+    chips.push("这道题考试还会换什么花样考？");
+
+    const chipsHtml = `<div class="tutor-chips">${chips.map((c) => {
+      const safe = c.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+      return `<button class="tutor-chip" onclick="App.sendTutorMsg('${safe}')">${esc(c)}</button>`;
+    }).join("")}</div>`;
+
+    const nokeyHtml = !hasKey
+      ? `<div class="tutor-nokey-box">
+          <strong>🔑 还没填 AI 接口 Key</strong>
+          <div style="margin-top:4px;color:var(--muted)">填一次你的千问 / DeepSeek Key 就能像请私教一样无限追问；没有 Key 也可以一键复制去免费网页 AI 问。</div>
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary sm" onclick="App.closeTutorSheet();App.openAICfgModal()">⚙️ 填 Key（10 秒）</button>
+            <button class="btn sm" onclick="App.copyAskAI('${q.id}')">📋 复制去豆包/千问问</button>
+          </div>
+        </div>`
+      : "";
+
+    const msgsHtml = tutorState.messages.map((m, idx) => {
+      if (m.role === "user") {
+        return `<div class="tutor-msg user">${esc(m.content)}</div>`;
+      }
+      return `<div class="tutor-msg ai">
+        <div>${formatRichText(m.content)}</div>
+        <div class="tutor-msg-actions">
+          <button class="tutor-msg-act" onclick="App.saveTutorReplyToNote(${idx})">📌 存为本题笔记</button>
+          <button class="tutor-msg-act" onclick="App.copyTutorReply(${idx})">📋 复制</button>
+        </div>
+      </div>`;
+    }).join("");
+
+    const loadingHtml = tutorState.loading
+      ? `<div class="tutor-msg ai" style="color:var(--muted)">⏳ 老师正在用人话组织讲解...</div>`
+      : "";
+
+    host.innerHTML = `
+      <div class="tutor-q-preview">
+        <strong>Q${q.num} · ${esc(q.stem.slice(0, 72))}${q.stem.length > 72 ? "..." : ""}</strong>
+        <div>参考答案：${esc(q.ans || "暂无")}${rec && rec.choice ? ` · 你的作答：${esc(rec.choice)}` : ""}</div>
+      </div>
+      ${nokeyHtml}
+      ${!tutorState.messages.length ? `<div style="font-size:0.84rem;color:var(--muted);padding:0 2px">想搞懂哪个地方？点下方快捷问题，或者直接打字追问到懂为止：</div>${chipsHtml}` : ""}
+      ${msgsHtml}
+      ${loadingHtml}
+    `;
+
+    if (sendBtn) sendBtn.disabled = tutorState.loading;
+    host.scrollTop = host.scrollHeight;
+  }
+
+  async function sendTutorMsg(presetText) {
+    if (tutorState.loading) return;
+    const inp = document.getElementById("tutorInput");
+    const text = String(presetText !== undefined ? presetText : (inp ? inp.value : "")).trim();
+    if (!text) return;
+    if (presetText === undefined && inp) inp.value = "";
+
+    const q = currentBank && currentBank.questions.find((x) => x.id === tutorState.qId);
+    if (!q) return;
+
+    if (!hasAIConfigured()) {
+      toast("请先配置千问 / DeepSeek Key，或点下方一键复制去豆包免费问", 2800);
+      renderTutorBody();
+      return;
+    }
+
+    const historySnap = tutorState.messages.slice();
+    tutorState.messages.push({ role: "user", content: text });
+    tutorState.loading = true;
+    renderTutorBody();
+
+    try {
+      const rec = progress.answers[q.id];
+      const activeKiller = killerDraftMap[q.id] || q.aiKiller || null;
+      const reply = await AI.askTutorChat(q, currentBank.name, historySnap, text, Store.getAIConfig(), {
+        userChoice: rec ? rec.choice : "",
+        killerDraft: activeKiller,
+        style: prefs.tutorStyle || "killer"
+      });
+      tutorState.messages.push({ role: "assistant", content: String(reply || "").trim() });
+    } catch (e) {
+      tutorState.messages.push({ role: "assistant", content: `❌ 请求出错：${e.message}\n（可以检查 API Key / 余额后重试）` });
+    } finally {
+      tutorState.loading = false;
+      renderTutorBody();
+    }
+  }
+
+  async function saveTutorReplyToNote(msgIdx) {
+    const m = tutorState.messages[msgIdx];
+    const q = currentBank && currentBank.questions.find((x) => x.id === tutorState.qId);
+    if (!m || !q) return;
+    q.tutorNote = q.tutorNote ? (q.tutorNote + "\n---\n" + m.content) : m.content;
+    await Store.saveBank(currentBank);
+    renderQuiz();
+    toast("📌 已存为本题追问笔记！");
+  }
+
+  function copyTutorReply(msgIdx) {
+    const m = tutorState.messages[msgIdx];
+    if (m) copyText(m.content, "✅ 已复制老师讲解！");
+  }
+
+  async function redoOne(id) {
+    delete progress.answers[id];
+    subReveal = false;
+    lastAiGrade = null;
+    await saveProg();
+    renderQuiz();
+  }
+
+  function move(d) {
+    const next = curIdx + d;
+    if (next >= 0 && next < filtered.length) {
+      curIdx = next;
+      multiDraft.clear();
+      subReveal = false;
+      lastAiGrade = null;
+      renderQuiz();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
+
+  function goIdx(i) {
+    curIdx = i;
+    multiDraft.clear();
+    subReveal = false;
+    lastAiGrade = null;
+    renderQuiz();
+  }
+
+  function toggleJump() { showJump = !showJump; renderQuiz(); }
+
+  async function toggleStar(id) {
+    if (progress.stars[id]) delete progress.stars[id];
+    else progress.stars[id] = true;
+    await saveProg();
+    renderQuiz();
+  }
+
+  function copyAskAI(id) {
+    const q = currentBank.questions.find((x) => x.id === id);
+    if (!q) return;
+    const txt = `【${currentBank.name} · Q${q.num} (${q.typeLabel})】\n${q.shared ? q.shared + "\n" : ""}${q.stem}\n${q.opts && q.opts.length ? q.opts.join("\n") + "\n" : ""}参考答案：${q.ans || "暂无"}\n${q.cue ? "题眼：" + q.cue + "\n" : ""}${q.tip ? "秒选：" + q.tip : ""}\n请帮我通俗讲透这道题为什么选这个答案，并顺便给一个考前速记口诀：`;
+    copyText(txt, "✅ 已复制本题，可直接粘贴发给 AI 或同学群！");
+  }
+
+  // ========= 闪卡视图 =========
+  function toggleFcTodo() {
+    fcOnlyTodo = !fcOnlyTodo;
+    document.getElementById("fcOnlyTodo").classList.toggle("on", fcOnlyTodo);
+    renderFlashcard(true);
+  }
+
+  function renderFlashcard(resetIdx) {
+    const fcs = currentBank.flashcards || [];
+    const cat = document.getElementById("fcCat").value;
+    fcFiltered = fcs.map((x, idx) => ({ ...x, _i: idx })).filter((x) => {
+      if (cat !== "all" && x.cat !== cat) return false;
+      if (fcOnlyTodo && progress.fcKnown[x._i]) return false;
+      return true;
+    });
+    if (resetIdx || fcIdx >= fcFiltered.length) fcIdx = 0;
+    fcFlipped = false;
+
+    const knownCnt = Object.keys(progress.fcKnown || {}).length;
+    document.getElementById("fcProgress").textContent = `已掌握 ${knownCnt} / ${fcs.length} 张`;
+
+    const host = document.getElementById("fcHost");
+    if (!fcs.length) {
+      host.innerHTML = `<div class="card" style="text-align:center;padding:42px 20px">
+        <div style="font-size:2.2rem;margin-bottom:8px">⚡</div>
+        <strong>当前题库还没有「高频题眼闪卡」</strong>
+        <div style="color:var(--muted);margin:8px 0 18px;font-size:0.9rem">可以用 AI 一键从题库里自动提炼 25 张高频口诀/公式闪卡，也可以手动添加。</div>
+        <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap">
+          <button class="btn accent" onclick="App.openEnhanceModal()">✨ 用 AI 一键生成高频闪卡</button>
+          <button class="btn" onclick="App.addManualFlashcard()">➕ 手动加一张闪卡</button>
+        </div>
+      </div>`;
+      return;
+    }
+    if (!fcFiltered.length) {
+      host.innerHTML = `<div class="card" style="text-align:center;padding:42px 20px">
+        <div style="font-size:2rem">🏆</div>
+        <strong>这一组闪卡你已经全部背完啦！</strong>
+        <div style="margin-top:14px"><button class="btn primary" onclick="App.toggleFcTodo()">查看全部闪卡</button></div>
+      </div>`;
+      return;
+    }
+    drawFcCard();
+  }
+
+  function drawFcCard() {
+    const item = fcFiltered[fcIdx];
+    const known = !!progress.fcKnown[item._i];
+    const host = document.getElementById("fcHost");
+    host.innerHTML = `<div class="card flashcard" onclick="App.flipFc()">
+      <span class="tag primary fc-cat">${esc(item.cat)} · ${fcIdx + 1}/${fcFiltered.length}</span>
+      <span class="fc-hint">${fcFlipped ? "👆 点击翻回正面" : "👆 点击卡片 / 按空格翻面"}</span>
+      ${fcFlipped
+        ? `<div style="font-size:0.9rem;color:var(--muted);margin-bottom:10px;font-weight:600">${esc(item.front)}</div>
+           <div class="fc-back">${esc(item.back)}</div>`
+        : `<div class="fc-front">${esc(item.front)}</div>`
+      }
+    </div>
+    <div class="actions">
+      <button class="btn" onclick="App.moveFc(-1)" ${fcIdx === 0 ? "disabled" : ""}>← 上一张</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn" onclick="App.markFc(${item._i}, false)">🔁 还不熟</button>
+        <button class="btn primary" onclick="App.markFc(${item._i}, true)">${known ? "✅ 已记住" : "✅ 记住了"}</button>
+      </div>
+      <button class="btn" onclick="App.moveFc(1)">下一张 →</button>
+    </div>`;
+    renderMobileDock();
+  }
+
+  function flipFc() { fcFlipped = !fcFlipped; drawFcCard(); }
+  function moveFc(d) {
+    const n = fcIdx + d;
+    if (n >= 0 && n < fcFiltered.length) { fcIdx = n; fcFlipped = false; drawFcCard(); }
+  }
+  async function markFc(realIdx, ok) {
+    if (ok) progress.fcKnown[realIdx] = true;
+    else delete progress.fcKnown[realIdx];
+    await saveProg();
+    if (fcOnlyTodo && ok) { renderFlashcard(false); }
+    else if (fcIdx < fcFiltered.length - 1) { fcIdx++; fcFlipped = false; drawFcCard(); }
+    else { drawFcCard(); }
+    document.getElementById("fcProgress").textContent =
+      `已掌握 ${Object.keys(progress.fcKnown).length} / ${(currentBank.flashcards || []).length} 张`;
+  }
+
+  async function addManualFlashcard() {
+    const front = prompt("请输入闪卡正面（提问 / 术语 / 易混对比）：");
+    if (!front || !front.trim()) return;
+    const back = prompt("请输入闪卡背面（核心答案 / 记忆口诀）：");
+    if (!back || !back.trim()) return;
+    const cat = prompt("请输入所属模块名（如：高频口诀）：", "自定义速记") || "自定义速记";
+    currentBank.flashcards = currentBank.flashcards || [];
+    currentBank.flashcards.push({ cat: cat.trim(), front: front.trim(), back: back.trim() });
+    await Store.saveBank(currentBank);
+    initFilters();
+    updateBankToolbar();
+    renderFlashcard(true);
+    toast("✅ 已添加 1 张新闪卡！");
+  }
+
+  // ========= N天冲刺路线 =========
+  function renderPlan() {
+    const plan = currentBank.plan || [];
+    const qs = currentBank.questions || [];
+    const sel = document.getElementById("planDaysSel");
+    const targetDays = String(currentBank.targetDays || plan.length || 7);
+    if ([...sel.options].some((o) => o.value === targetDays)) sel.value = targetDays;
+
+    const host = document.getElementById("planHost");
+    host.innerHTML = plan.map((p) => {
+      const dayQs = qs.filter((q) => q.day === p.day);
+      const done = dayQs.filter((q) => progress.answers[q.id]).length;
+      const ok = dayQs.filter((q) => progress.answers[q.id]?.correct).length;
+      const pct = dayQs.length ? Math.round((done / dayQs.length) * 100) : 0;
+      const btnHtml = dayQs.length
+        ? `<button class="btn primary sm" onclick="App.openDay(${p.day})">开刷今日 ${dayQs.length} 题 →</button>`
+        : `<button class="btn primary sm" onclick="App.jumpWrongQuiz()">清错题 / 随机模考 →</button>`;
+
+      return `<div class="day-card">
+        <div class="day-top">
+          <div>
+            <div class="day-title">Day ${p.day} · ${esc(p.title)}</div>
+            <div style="font-size:0.84rem;color:var(--muted)">${esc(p.focus)}</div>
+          </div>
+          ${btnHtml}
+        </div>
+        ${dayQs.length ? `<div style="display:flex;align-items:center;gap:10px;font-size:0.82rem;color:var(--muted)">
+          <div class="progress-line" style="flex:1;margin:0"><div class="progress-fill" style="width:${pct}%"></div></div>
+          <span>已刷 ${done}/${dayQs.length}（对 ${ok}）</span>
+        </div>` : ""}
+        <ul class="day-tips">${(p.tips || []).map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+      </div>`;
+    }).join("");
+  }
+
+  async function rebuildBasicPlanDays(daysStr) {
+    const days = parseInt(daysStr, 10) || 7;
+    currentBank.targetDays = days;
+    // 重新按天均分
+    currentBank.questions.forEach((q) => { q.day = 1; });
+    currentBank.questions = Parser.postProcessQuestions(currentBank.questions, days);
+    currentBank.plan = Parser.generateBasicPlan(currentBank.questions, days);
+    await Store.saveBank(currentBank);
+    initFilters();
+    updateBankToolbar();
+    renderPlan();
+    toast(`📅 已切换为 ${days} 天冲刺路线！`);
+  }
+
+  function openDay(d) {
+    resetFilters();
+    enterPureQuiz({ day: d });
+  }
+
+  // ========= 错题统计雷达 =========
+  function renderWrong() {
+    const qs = currentBank.questions || [];
+    const fcs = currentBank.flashcards || [];
+    const done = Object.keys(progress.answers || {}).length;
+    const ok = Object.values(progress.answers || {}).filter((x) => x.correct).length;
+    const wrongCnt = Object.keys(progress.wrongSet || {}).length;
+    const acc = done ? Math.round((ok / done) * 100) : 0;
+
+    document.getElementById("statsGrid").innerHTML = `
+      <div class="stat-box"><div class="stat-num">${done} / ${qs.length}</div><div class="stat-lbl">已刷题目</div></div>
+      <div class="stat-box"><div class="stat-num">${acc}%</div><div class="stat-lbl">当前正确率</div></div>
+      <div class="stat-box"><div class="stat-num" style="color:var(--err)">${wrongCnt}</div><div class="stat-lbl">待消灭错题</div></div>
+      <div class="stat-box"><div class="stat-num">${Object.keys(progress.fcKnown || {}).length} / ${fcs.length}</div><div class="stat-lbl">闪卡已掌握</div></div>
+    `;
+
+    const chaps = [...new Set(qs.map((q) => q.chapter))];
+    document.getElementById("chapStats").innerHTML = chaps.map((c) => {
+      const list = qs.filter((q) => q.chapter === c);
+      const o = list.filter((q) => progress.answers[q.id]?.correct).length;
+      const p = list.length ? Math.round((o / list.length) * 100) : 0;
+      return `<div class="chap-row">
+        <span class="chap-name" title="${esc(c)}">${esc(c)}</span>
+        <div class="chap-bar"><div style="width:${p}%"></div></div>
+        <span class="chap-stat">对 ${o} / ${list.length}</span>
+      </div>`;
+    }).join("");
+
+    const warns = qs.filter((q) => q.warn);
+    const warnCard = document.getElementById("warnCard");
+    if (warns.length) {
+      warnCard.style.display = "";
+      document.getElementById("warnList").innerHTML = warns.map((q) => `
+        <div style="padding:10px 12px;border-radius:10px;background:var(--warn-bg);margin-bottom:8px">
+          <strong>Q${q.num}</strong>（标答 ${esc(q.ans)}）：${esc(q.stem.slice(0, 50))}...
+          <div style="color:var(--warn);margin-top:4px">${esc(q.warn)}</div>
+        </div>
+      `).join("");
+    } else {
+      warnCard.style.display = "none";
+    }
+  }
+
+  function jumpWrongQuiz() {
+    enterPureQuiz({ state: "wrong" });
+  }
+
+  async function resetProgress() {
+    if (!confirm("确定清空本题库的刷题和错题记录重新开始吗？")) return;
+    progress = { bankId: currentBank.id, answers: {}, wrongSet: {}, stars: {}, fcKnown: {}, streak: 0 };
+    await saveProg();
+    updateBankToolbar();
+    renderWrong();
+    toast("已清空本题库刷题记录");
+  }
+
+  function switchHubTab(name) {
+    activeTabName = name;
+    const map = { chapters: "Chapters", plan: "Plan", cards: "Cards", wrong: "Wrong" };
+    Object.entries(map).forEach(([k, suf]) => {
+      const v = document.getElementById("hubView" + suf);
+      const t = document.getElementById("tab" + suf);
+      if (v) v.style.display = (k === name ? "" : "none");
+      if (t) t.classList.toggle("active", k === name);
+    });
+    if (name === "chapters") renderHubChapters();
+    if (name === "cards") renderFlashcard(false);
+    if (name === "plan") renderPlan();
+    if (name === "wrong") renderWrong();
+  }
+
+  function switchTab(name) {
+    if (name === "quiz") {
+      enterPureQuiz();
+    } else {
+      exitPureQuiz();
+      switchHubTab(name);
+    }
+  }
+
+  // ========= 移动端单手底栏渲染 =========
+  function renderMobileDock() {
+    const dock = document.getElementById("mobileDock");
+    if (!dock) return;
+    if (!currentBank || (activeTabName !== "quiz" && activeTabName !== "cards")) {
+      dock.style.display = "none";
+      dock.innerHTML = "";
+      return;
+    }
+
+    if (activeTabName === "quiz") {
+      if (!filtered.length) {
+        dock.style.display = "none";
+        return;
+      }
+      const q = filtered[curIdx];
+      const starred = !!progress.stars[q.id];
+      const isLast = curIdx >= filtered.length - 1;
+      dock.style.display = "";
+      dock.innerHTML = `
+        <button class="dock-btn" onclick="App.move(-1)" ${curIdx === 0 ? "disabled" : ""}>← 上题</button>
+        <button class="dock-btn compact ${starred ? "star-on" : ""}" onclick="App.toggleStar('${q.id}')" title="收藏/标难">${starred ? "⭐" : "☆"}</button>
+        <button class="dock-btn compact" onclick="App.toggleJump()" title="展开题卡">#卡</button>
+        <button class="dock-btn compact" onclick="App.copyAskAI('${q.id}')" title="复制问AI">📋</button>
+        <button class="dock-btn primary" onclick="App.move(1)" ${isLast ? "disabled" : ""}>${isLast ? "已到底" : "下一题 →"}</button>
+      `;
+    } else if (activeTabName === "cards") {
+      if (!fcFiltered.length) {
+        dock.style.display = "none";
+        return;
+      }
+      const item = fcFiltered[fcIdx];
+      const known = !!progress.fcKnown[item._i];
+      dock.style.display = "";
+      dock.innerHTML = `
+        <button class="dock-btn compact" onclick="App.moveFc(-1)" ${fcIdx === 0 ? "disabled" : ""}>←</button>
+        <button class="dock-btn" onclick="App.markFc(${item._i}, false)">🔁 不熟</button>
+        <button class="dock-btn primary" onclick="App.markFc(${item._i}, true)">${known ? "✅ 已记" : "✅ 记住"}</button>
+        <button class="dock-btn compact" onclick="App.moveFc(1)" ${fcIdx >= fcFiltered.length - 1 ? "disabled" : ""}>→</button>
+      `;
+    }
+  }
+
+  // ========= 手势左右滑切题 & 滑闪卡 =========
+  function attachSwipeHandler(stageId, pillId, onSwipeLeft, onSwipeRight, getLabels) {
+    const stage = document.getElementById(stageId);
+    const pill = document.getElementById(pillId);
+    if (!stage) return;
+
+    let startX = 0;
+    let startY = 0;
+    let dx = 0;
+    let tracking = false;
+    let lockedHorizontal = false;
+
+    stage.addEventListener("touchstart", (e) => {
+      if (!e.touches || e.touches.length !== 1) return;
+      const tag = (e.target && e.target.tagName) || "";
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      dx = 0;
+      tracking = true;
+      lockedHorizontal = false;
+    }, { passive: true });
+
+    stage.addEventListener("touchmove", (e) => {
+      if (!tracking || !e.touches || e.touches.length !== 1) return;
+      const curX = e.touches[0].clientX;
+      const curY = e.touches[0].clientY;
+      const diffX = curX - startX;
+      const diffY = curY - startY;
+
+      if (!lockedHorizontal) {
+        if (Math.abs(diffY) > 14 && Math.abs(diffY) > Math.abs(diffX)) {
+          tracking = false;
+          return;
+        }
+        if (Math.abs(diffX) > 14 && Math.abs(diffX) > Math.abs(diffY) * 1.35) {
+          lockedHorizontal = true;
+          stage.classList.add("dragging");
+        }
+      }
+
+      if (lockedHorizontal) {
+        dx = diffX;
+        const card = stage.querySelector(".pure-q-wrap, .card");
+        if (card) {
+          const damped = Math.max(-72, Math.min(72, dx * 0.42));
+          card.style.transform = `translateX(${damped}px)`;
+        }
+        if (pill && Math.abs(dx) > 36) {
+          const labels = getLabels ? getLabels() : { left: "下一题 →", right: "← 上一题" };
+          pill.textContent = dx < 0 ? labels.left : labels.right;
+          pill.classList.add("show");
+        } else if (pill) {
+          pill.classList.remove("show");
+        }
+      }
+    }, { passive: true });
+
+    function finishSwipe() {
+      if (!tracking) return;
+      tracking = false;
+      stage.classList.remove("dragging");
+      const card = stage.querySelector(".pure-q-wrap, .card");
+      if (card) card.style.transform = "";
+      if (pill) pill.classList.remove("show");
+
+      if (lockedHorizontal && Math.abs(dx) >= 62) {
+        if (dx < 0) onSwipeLeft();
+        else onSwipeRight();
+      }
+      lockedHorizontal = false;
+      dx = 0;
+    }
+
+    stage.addEventListener("touchend", finishSwipe, { passive: true });
+    stage.addEventListener("touchcancel", finishSwipe, { passive: true });
+  }
+
+  // ========= PWA 离线安装与桌面引导 =========
+  function isStandalonePWA() {
+    return (
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true
+    );
+  }
+
+  function initPWA() {
+    // 1. 注册 Service Worker（仅在 http/https 下注册，避免 file:// 双击报错）
+    if ("serviceWorker" in navigator && /^https?:$/i.test(location.protocol)) {
+      navigator.serviceWorker.register("sw.js").catch((err) => {
+        console.warn("SW register skipped:", err);
+      });
+    }
+
+    const ua = navigator.userAgent || "";
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    const isWeChat = /MicroMessenger/i.test(ua);
+    const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || window.innerWidth <= 820;
+    const dismissed = localStorage.getItem(PWA_DISMISS_KEY) === "1";
+
+    const updateInstallVisibility = () => {
+      if (isStandalonePWA()) {
+        document.getElementById("pwaBanner").style.display = "none";
+        document.getElementById("btnInstallTop").style.display = "none";
+        return;
+      }
+      const canShow = !!deferredInstallPrompt || isMobile;
+      document.getElementById("btnInstallTop").style.display = canShow ? "" : "none";
+      if (!dismissed && canShow) {
+        document.getElementById("pwaBanner").style.display = "";
+        if (isWeChat) {
+          document.getElementById("pwaBannerSub").textContent =
+            "检测到正在微信内打开：建议点右上角「… → 在默认浏览器打开」后添加到桌面，体验如原生 App！";
+        } else if (isIOS) {
+          document.getElementById("pwaBannerSub").textContent =
+            "iPhone / iPad 支持通过 Safari「添加到主屏幕」，全屏无地址栏且支持离线刷题。";
+        }
+      }
+    };
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      updateInstallVisibility();
+    });
+
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      document.getElementById("pwaBanner").style.display = "none";
+      document.getElementById("btnInstallTop").style.display = "none";
+      toast("🎉 已添加到桌面，以后点图标即可全屏离线开刷！");
+    });
+
+    updateInstallVisibility();
+  }
+
+  async function triggerPWAInstall() {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice && choice.outcome === "accepted") {
+        toast("🎉 正在添加到桌面...");
+      }
+      deferredInstallPrompt = null;
+      return;
+    }
+
+    const ua = navigator.userAgent || "";
+    const isIOS = /iPhone|iPad|iPod/i.test(ua);
+    const isWeChat = /MicroMessenger/i.test(ua);
+    const body = document.getElementById("installGuideBody");
+
+    const apkDownloadCard = !isIOS ? `<div class="install-step" style="background:var(--accent-soft);border-color:var(--accent)">
+      <div class="install-step-title" style="color:var(--accent)">🤖 安卓 / 鸿蒙手机最省事：直接装 App（仅 974KB）</div>
+      不用再折腾手机浏览器菜单！直接下载安装包点一下安装，桌面自动生成独立图标、全屏无地址栏，而且以后网站更新 App 会自动同步最新版！
+      <div style="margin-top:8px"><a class="btn sm accent" href="downloads/冲刺刷题-安卓版.apk" download="冲刺刷题-安卓版.apk" style="text-decoration:none">⬇️ 一键下载 冲刺刷题-安卓版.apk</a></div>
+    </div>` : "";
+
+    const quickCopyCard = `${apkDownloadCard}<div class="install-step" style="background:var(--primary-soft);border-color:var(--primary)">
+      <div class="install-step-title">⚡ 懒人用法（不装也能秒开）</div>
+      点下方按钮复制网址发给微信「文件传输助手」置顶，或直接在浏览器点「⭐ 收藏网址」，刷题进度和错题本照样永久保存在本机！
+      <div style="margin-top:8px"><button class="btn sm primary" onclick="App.copySiteUrl()">📋 一键复制本站网址</button></div>
+    </div>`;
+
+    if (isWeChat) {
+      body.innerHTML = `<div class="install-steps">
+        ${quickCopyCard}
+        <div class="install-step"><div class="install-step-title">想放手机桌面？第 1 步：跳出微信</div>点击微信右上角 <strong>「…」</strong> → 选择 <strong>「在默认浏览器中打开」</strong>（推荐 Safari / Edge / Chrome）。</div>
+        <div class="install-step"><div class="install-step-title">第 2 步：添加到桌面</div>在系统浏览器里点击菜单 → 选择 <strong>「添加到主屏幕 / 安装应用」</strong>（国产自带浏览器一般在 <strong>「工具箱」</strong> 或 <strong>「收藏网址」</strong> 里）。</div>
+      </div>`;
+    } else if (isIOS) {
+      body.innerHTML = `<div class="install-steps">
+        ${quickCopyCard}
+        <div class="install-step"><div class="install-step-title">iPhone / iPad 放桌面：第 1 步</div>在 <strong>Safari 浏览器</strong> 底部工具栏，点击中间的 <strong>「分享」图标 ⬆️</strong>。</div>
+        <div class="install-step"><div class="install-step-title">第 2 步：添加到主屏幕</div>往下滑找到 <strong>「添加到主屏幕」</strong> → 点右上角「添加」，即可全屏无地址栏、支持离线刷题！</div>
+      </div>`;
+    } else {
+      body.innerHTML = `<div class="install-steps">
+        ${quickCopyCard}
+        <div class="install-step"><div class="install-step-title">国产手机自带浏览器（小米 / 华为 / OPPO / vivo / 夸克）</div>点底部菜单里的 <strong>「工具箱」→ 添加到桌面</strong>，或点 <strong>「收藏网址」</strong> 勾选添加桌面快捷方式（如未出现，在手机设置里给浏览器开启「桌面快捷方式」权限）。</div>
+        <div class="install-step"><div class="install-step-title">Edge / Chrome 浏览器（最推荐，一键真 App）</div>手机点右上角 <strong>「⋮」→「安装应用」</strong>；电脑点地址栏右侧的 <strong>「安装」图标</strong>，即可固定成独立桌面刷题软件！</div>
+      </div>`;
+    }
+    openModal("modalInstall");
+  }
+
+  function copySiteUrl() {
+    copyText(window.location.origin + window.location.pathname, "✅ 已复制网址！可粘贴到微信置顶或发给同学");
+  }
+
+  function openImgLightbox(src) {
+    const lb = document.getElementById("imgLightbox");
+    const img = document.getElementById("imgLightboxSrc");
+    if (!lb || !img) return;
+    img.src = src;
+    lb.classList.add("open");
+  }
+
+  function closeImgLightbox() {
+    const lb = document.getElementById("imgLightbox");
+    if (lb) lb.classList.remove("open");
+  }
+
+  async function restoreOfficialBanks() {
+    toast("⏳ 正在同步官方题库...");
+    const res = await Store.syncOfficialBanks(true);
+    await renderHome();
+    if (res.total > 0) {
+      toast(`✅ 已同步全部 ${res.total} 套官方内置题库（不清空你的刷题进度）！`, 2800);
+    } else {
+      toast("⚠️ 未检测到官方题库清单（离线本地双击打开请使用「+ 导入题库」）", 3000);
+    }
+  }
+
+  function dismissPWABanner() {
+    try { localStorage.setItem(PWA_DISMISS_KEY, "1"); } catch (e) {}
+    document.getElementById("pwaBanner").style.display = "none";
+  }
+
+  // ========= v2.1 可视化修题编辑器 & 题目管理器 =========
+  function openEditQuestion(qId) {
+    if (!currentBank) return;
+    editingQId = qId || null;
+    const q = qId ? currentBank.questions.find((x) => x.id === qId) : null;
+
+    document.getElementById("editQModalTitle").textContent = q
+      ? `✏️ 编辑第 ${q.num} 题（${q.typeLabel || Parser.TYPE_LABELS[q.type] || "题目"}）`
+      : "➕ 手动新增一道题目";
+    document.getElementById("btnDeleteQ").style.display = q ? "" : "none";
+    document.getElementById("btnSaveAndNextQ").style.display = q ? "" : "none";
+
+    // 填充章节自动联想列表
+    const chaps = [...new Set((currentBank.questions || []).map((x) => x.chapter).filter(Boolean))];
+    document.getElementById("eqChapterList").innerHTML = chaps.map((c) => `<option value="${esc(c)}"></option>`).join("");
+
+    document.getElementById("eqType").value = q ? (q.type || "single") : "single";
+    document.getElementById("eqChapter").value = q ? (q.chapter || "综合章节") : (chaps[0] || "综合章节");
+    document.getElementById("eqDay").value = q ? (q.day || 1) : 1;
+    document.getElementById("eqShared").value = q ? (q.shared || "") : "";
+    document.getElementById("eqStem").value = q ? (q.stem || "") : "";
+    document.getElementById("eqCue").value = q ? (q.cue || "") : "";
+    document.getElementById("eqTip").value = q ? (q.tip || "") : "";
+    document.getElementById("eqOrigExp").value = q ? (q.origExp || "") : "";
+    document.getElementById("eqWarn").value = q ? (q.warn || "") : "";
+
+    if (q && Array.isArray(q.opts) && q.opts.length && !["judge", "blank", "short"].includes(q.type)) {
+      eqOptDrafts = q.opts.map((o) => String(o).replace(/^[A-Z][\.．、\)\）]\s*/i, "").trim());
+    } else if (!q) {
+      eqOptDrafts = ["", "", "", ""];
+    } else {
+      eqOptDrafts = ["", "", "", ""];
+    }
+    eqAnsDraft = q ? String(q.ans || "") : "";
+
+    renderEditTypeFields();
+    openModal("modalEditQ");
+  }
+
+  function onEditTypeChange() {
+    const type = document.getElementById("eqType").value;
+    if (["single", "multi", "case", "b1"].includes(type)) {
+      if (eqOptDrafts.length < 2) eqOptDrafts = ["", "", "", ""];
+      eqAnsDraft = Parser.normalizeChoiceAns(eqAnsDraft);
+      if (type !== "multi" && eqAnsDraft.length > 1) eqAnsDraft = eqAnsDraft[0];
+    } else if (type === "judge") {
+      eqAnsDraft = Parser.normalizeJudgeAns(eqAnsDraft) || "A";
+    }
+    renderEditTypeFields();
+  }
+
+  function renderEditTypeFields() {
+    const type = document.getElementById("eqType").value;
+    const isChoice = ["single", "multi", "case", "b1"].includes(type);
+    const isJudge = type === "judge";
+    const isShared = type === "case" || type === "b1" || !!document.getElementById("eqShared").value.trim();
+
+    document.getElementById("eqSharedWrap").style.display = isShared ? "" : "none";
+    document.getElementById("eqOptsWrap").style.display = isChoice ? "" : "none";
+
+    const picker = document.getElementById("eqAnsPicker");
+    const ansText = document.getElementById("eqAnsText");
+    const ansLabel = document.getElementById("eqAnsLabel");
+
+    if (isChoice) {
+      renderEditOptionsList();
+      picker.style.display = "flex";
+      ansText.style.display = "none";
+      ansLabel.textContent = type === "multi"
+        ? "标准答案（多选：点击勾选所有正确项）"
+        : "标准答案（单选：点击选中正确项）";
+      const ansSet = new Set(String(eqAnsDraft || "").toUpperCase().match(/[A-F]/g) || []);
+      picker.innerHTML = eqOptDrafts.map((_, i) => {
+        const L = String.fromCharCode(65 + i);
+        return `<button type="button" class="eq-ans-btn ${ansSet.has(L) ? "on" : ""}" onclick="App.toggleEditAns('${L}')">${L}</button>`;
+      }).join("");
+    } else if (isJudge) {
+      picker.style.display = "flex";
+      ansText.style.display = "none";
+      ansLabel.textContent = "标准答案（判断题）";
+      const cur = Parser.normalizeJudgeAns(eqAnsDraft);
+      picker.innerHTML = `
+        <button type="button" class="eq-ans-btn ${cur === "A" ? "on" : ""}" onclick="App.toggleEditAns('A')">✓ 正确（A）</button>
+        <button type="button" class="eq-ans-btn ${cur === "B" ? "on" : ""}" onclick="App.toggleEditAns('B')">✗ 错误（B）</button>
+      `;
+    } else {
+      picker.style.display = "none";
+      ansText.style.display = "";
+      ansLabel.textContent = type === "blank"
+        ? "标准答案（填空题：多个空请用中文分号 ； 隔开）"
+        : "参考答案 / 采分要点（简答 / 名词解释）";
+      ansText.rows = type === "blank" ? 2 : 4;
+      ansText.value = eqAnsDraft;
+    }
+  }
+
+  function renderEditOptionsList() {
+    const host = document.getElementById("eqOptsList");
+    host.innerHTML = eqOptDrafts.map((txt, i) => {
+      const L = String.fromCharCode(65 + i);
+      return `<div class="eq-opt-row">
+        <span class="eq-opt-letter">${L}</span>
+        <input type="text" class="text-input" style="padding:7px 10px;font-size:0.88rem" value="${esc(txt)}" placeholder="输入选项 ${L} 内容..." oninput="App.updateEditOption(${i}, this.value)" />
+        ${eqOptDrafts.length > 2 ? `<button type="button" class="mini-btn danger" onclick="App.removeEditOption(${i})" title="删除选项">✕</button>` : ""}
+      </div>`;
+    }).join("");
+  }
+
+  function updateEditOption(idx, val) {
+    eqOptDrafts[idx] = val;
+  }
+
+  function addEditOption() {
+    if (eqOptDrafts.length >= 6) { toast("最多支持 6 个选项（A–F）"); return; }
+    eqOptDrafts.push("");
+    renderEditTypeFields();
+  }
+
+  function removeEditOption(idx) {
+    if (eqOptDrafts.length <= 2) return;
+    eqOptDrafts.splice(idx, 1);
+    // 清理越界的选中答案字母
+    const maxCode = 65 + eqOptDrafts.length - 1;
+    eqAnsDraft = String(eqAnsDraft || "")
+      .toUpperCase()
+      .split("")
+      .filter((ch) => ch.charCodeAt(0) >= 65 && ch.charCodeAt(0) <= maxCode)
+      .join("");
+    renderEditTypeFields();
+  }
+
+  function toggleEditAns(L) {
+    const type = document.getElementById("eqType").value;
+    if (type === "multi") {
+      const set = new Set(String(eqAnsDraft || "").toUpperCase().match(/[A-F]/g) || []);
+      if (set.has(L)) set.delete(L);
+      else set.add(L);
+      eqAnsDraft = [...set].sort().join("");
+    } else {
+      eqAnsDraft = L;
+    }
+    renderEditTypeFields();
+  }
+
+  async function saveEditQuestion(goNext) {
+    if (!currentBank) return;
+    const type = document.getElementById("eqType").value;
+    const stem = document.getElementById("eqStem").value.trim();
+    if (!stem) { toast("请填写题干内容"); return; }
+
+    const isChoice = ["single", "multi", "case", "b1"].includes(type);
+    const isJudge = type === "judge";
+    let finalOpts = [];
+    let finalAns = "";
+
+    if (isChoice) {
+      const cleanOpts = eqOptDrafts.map((s) => s.trim()).filter(Boolean);
+      if (cleanOpts.length < 2) { toast("选择题至少需要填写 2 个非空选项"); return; }
+      finalOpts = cleanOpts.map((t, i) => `${String.fromCharCode(65 + i)}. ${t}`);
+      finalAns = Parser.normalizeChoiceAns(eqAnsDraft);
+    } else if (isJudge) {
+      finalOpts = ["A. 正确（√）", "B. 错误（×）"];
+      finalAns = Parser.normalizeJudgeAns(eqAnsDraft) || "";
+    } else {
+      finalOpts = [];
+      finalAns = document.getElementById("eqAnsText").value.trim();
+    }
+
+    const chapter = document.getElementById("eqChapter").value.trim() || "综合章节";
+    const day = Math.max(1, Math.min(14, parseInt(document.getElementById("eqDay").value, 10) || 1));
+    const shared = document.getElementById("eqShared").value.trim();
+    const cue = document.getElementById("eqCue").value.trim();
+    const tip = document.getElementById("eqTip").value.trim();
+    const origExp = document.getElementById("eqOrigExp").value.trim();
+    const warn = document.getElementById("eqWarn").value.trim();
+    const typeLabel = Parser.TYPE_LABELS[type] || "单选题";
+
+    let savedId = editingQId;
+    let nextQId = null;
+
+    if (editingQId) {
+      const idx = currentBank.questions.findIndex((x) => x.id === editingQId);
+      if (idx >= 0) {
+        const target = currentBank.questions[idx];
+        const ansChanged = target.ans !== finalAns || target.type !== type;
+        Object.assign(target, {
+          type, typeLabel, chapter, day, shared, stem,
+          opts: finalOpts, ans: finalAns, cue, tip, origExp, warn
+        });
+        // 如果修改了标答或题型，清除旧作答记录避免状态矛盾
+        if (ansChanged && progress && progress.answers[target.id]) {
+          delete progress.answers[target.id];
+          delete progress.wrongSet[target.id];
+          await saveProg();
+        }
+        if (idx + 1 < currentBank.questions.length) {
+          nextQId = currentBank.questions[idx + 1].id;
+        }
+      }
+    } else {
+      const newNum = (currentBank.questions || []).length + 1;
+      savedId = Store.genId("q");
+      currentBank.questions.push({
+        id: savedId,
+        num: newNum,
+        set: "手动新增",
+        type, typeLabel, day, chapter, shared, b1: "",
+        stem, opts: finalOpts, ans: finalAns,
+        origExp, cue, tip, warn, dup: false, isSupp: false
+      });
+    }
+
+    if (cue || tip) currentBank.aiEnhanced = true;
+    await Store.saveBank(currentBank);
+    initFilters();
+    updateBankToolbar();
+
+    // 保持当前筛选并停留在刚编辑的题上
+    const keepId = savedId;
+    applyFilter();
+    const foundIdx = filtered.findIndex((x) => x.id === keepId);
+    if (foundIdx >= 0) {
+      curIdx = foundIdx;
+      renderQuiz();
+    }
+    if (document.getElementById("modalManageQs").classList.contains("open")) {
+      renderManageQsList();
+    }
+
+    if (goNext && nextQId) {
+      toast("✅ 已保存，自动切到下一题！");
+      openEditQuestion(nextQId);
+    } else {
+      closeModal("modalEditQ");
+      toast(editingQId ? "✅ 题目修改已保存！" : "✅ 已成功新增 1 道题目！");
+    }
+  }
+
+  async function deleteEditingQuestion() {
+    if (!currentBank || !editingQId) return;
+    await deleteQuestionById(editingQId);
+    closeModal("modalEditQ");
+  }
+
+  async function deleteQuestionById(qId) {
+    if (!currentBank) return;
+    const idx = currentBank.questions.findIndex((x) => x.id === qId);
+    if (idx < 0) return;
+    const q = currentBank.questions[idx];
+    if (!confirm(`确定删除第 ${q.num} 题「${q.stem.slice(0, 32)}...」吗？`)) return;
+
+    currentBank.questions.splice(idx, 1);
+    currentBank.questions.forEach((item, i) => { item.num = i + 1; });
+    if (progress) {
+      delete progress.answers[qId];
+      delete progress.wrongSet[qId];
+      delete progress.stars[qId];
+      await saveProg();
+    }
+    await Store.saveBank(currentBank);
+    initFilters();
+    updateBankToolbar();
+    applyFilter();
+    if (document.getElementById("modalManageQs").classList.contains("open")) {
+      renderManageQsList();
+    }
+    toast("🗑 已删除该题并自动重排题号");
+  }
+
+  function openManageQsModal() {
+    if (!currentBank) return;
+    mqFilter = "all";
+    document.getElementById("mqSearch").value = "";
+    setMqFilter("all");
+    openModal("modalManageQs");
+  }
+
+  function setMqFilter(f) {
+    mqFilter = f;
+    document.querySelectorAll("#mqPills .pill-toggle").forEach((btn) => {
+      btn.classList.toggle("on", btn.getAttribute("data-mqf") === f);
+    });
+    renderManageQsList();
+  }
+
+  function renderManageQsList() {
+    if (!currentBank) return;
+    const qs = currentBank.questions || [];
+    const kw = (document.getElementById("mqSearch").value || "").trim().toLowerCase();
+    const dupCnt = qs.filter((q) => q.dup).length;
+    const btnDup = document.getElementById("btnPurgeDups");
+    if (btnDup) {
+      btnDup.style.display = dupCnt > 0 ? "" : "none";
+      btnDup.textContent = `🧹 清理 ${dupCnt} 道重复题`;
+    }
+
+    const list = qs.filter((q) => {
+      if (mqFilter === "noans" && q.ans) return false;
+      if (mqFilter === "nocue" && (q.cue || q.tip)) return false;
+      if (mqFilter === "warn" && !q.warn) return false;
+      if (mqFilter === "dup" && !q.dup) return false;
+      if (kw) {
+        const hay = `q${q.num} ${q.num} ${q.stem} ${q.chapter} ${q.ans} ${q.cue} ${q.tip}`.toLowerCase();
+        if (!hay.includes(kw)) return false;
+      }
+      return true;
+    });
+
+    document.getElementById("mqCountInfo").textContent =
+      `共匹配 ${list.length} / ${qs.length} 题（点「✏️ 修题」可直接修改题干/选项/标答/题眼，支持保存并连续修下一题）`;
+
+    const host = document.getElementById("mqList");
+    if (!list.length) {
+      host.innerHTML = `<div class="preview-box" style="text-align:center;color:var(--muted)">当前条件下没有题目</div>`;
+      return;
+    }
+
+    const renderSlice = list.slice(0, 150);
+    host.innerHTML = renderSlice.map((q) => `
+      <div class="mq-row">
+        <div class="mq-row-main">
+          <div class="mq-row-head">
+            <span class="tag primary">Q${q.num}</span>
+            <span class="tag">${esc(q.typeLabel || Parser.TYPE_LABELS[q.type] || "题目")}</span>
+            <span class="tag">${esc(q.chapter)}</span>
+            ${q.ans ? `<span class="tag" style="color:var(--ok)">答：${esc(String(q.ans).slice(0, 16))}</span>` : `<span class="tag warn">❗ 缺答案</span>`}
+            ${q.dup ? `<span class="tag warn">重复题</span>` : ""}
+            ${q.warn ? `<span class="tag warn">⚠️ 争议</span>` : ""}
+          </div>
+          <div class="mq-row-stem" title="${esc(q.stem)}">${esc(q.stem)}</div>
+        </div>
+        <div class="mq-row-btns">
+          <button class="mini-btn" onclick="App.jumpToQuestionById('${q.id}')">跳转</button>
+          <button class="mini-btn" onclick="App.openEditQuestion('${q.id}')">✏️ 修题</button>
+          <button class="mini-btn danger" onclick="App.deleteQuestionById('${q.id}')">🗑</button>
+        </div>
+      </div>
+    `).join("") + (list.length > 150 ? `<div style="text-align:center;font-size:0.8rem;color:var(--muted);padding:6px">仅展示前 150 题，请输入关键词精准检索</div>` : "");
+  }
+
+  function jumpToQuestionById(qId) {
+    resetFilters();
+    closeModal("modalManageQs");
+    enterPureQuiz({ keepIdx: true });
+    const idx = filtered.findIndex((x) => x.id === qId);
+    if (idx >= 0) {
+      curIdx = idx;
+      renderQuiz();
+    }
+  }
+
+  async function purgeDuplicateQuestions() {
+    if (!currentBank) return;
+    const dupCnt = currentBank.questions.filter((q) => q.dup).length;
+    if (!dupCnt) { toast("当前题库没有重复题"); return; }
+    if (!confirm(`确定一键彻底删除检出的 ${dupCnt} 道重复题吗？`)) return;
+    currentBank.questions = currentBank.questions.filter((q) => !q.dup);
+    currentBank.questions.forEach((q, i) => { q.num = i + 1; });
+    await Store.saveBank(currentBank);
+    initFilters();
+    updateBankToolbar();
+    applyFilter();
+    renderManageQsList();
+    toast(`🧹 已彻底清理 ${dupCnt} 道重复题！`);
+  }
+
+  function exportCurrentHTML() {
+    if (!currentBank) return;
+    Exporter.exportStandaloneHTML(currentBank);
+    toast("🎉 已导出独立单文件 HTML，发微信群同学点开直接刷！");
+  }
+
+  function exportCurrentJSON() {
+    if (!currentBank) return;
+    Exporter.exportBankJSON(currentBank);
+    toast("📦 已导出标准 JSON 题库包！");
+  }
+
+  // ========= 弹窗控制 =========
+  function openModal(id) { document.getElementById(id).classList.add("open"); }
+  function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+
+  // ========= 弹窗 1：万能导题 =========
+  function openImportModal(isAppend) {
+    importAppendMode = !!isAppend && !!currentBank;
+    pendingParse = null;
+    document.getElementById("importModalTitle").textContent = importAppendMode
+      ? `➕ 向《${currentBank.name}》追加题目`
+      : "📥 导入新题库（Word / PDF / Excel / TXT / HTML 全支持）";
+    document.getElementById("importMetaForm").style.display = importAppendMode ? "none" : "";
+    document.getElementById("importPreviewArea").style.display = "none";
+    document.getElementById("btnSaveImport").style.display = "none";
+    document.getElementById("btnSaveAndAI").style.display = "none";
+    document.getElementById("fileInput").value = "";
+    document.getElementById("pasteArea").value = "";
+    document.getElementById("impBankName").value = "";
+    switchImportMode("file");
+    openModal("modalImport");
+  }
+
+  function switchImportMode(mode) {
+    document.getElementById("impTabFile").classList.toggle("active", mode === "file");
+    document.getElementById("impTabPaste").classList.toggle("active", mode === "paste");
+    document.getElementById("impModeFile").style.display = mode === "file" ? "" : "none";
+    document.getElementById("impModePaste").style.display = mode === "paste" ? "" : "none";
+  }
+
+  async function handleFileSelect(file) {
+    const inp = document.getElementById("fileInput");
+    if (!file) return;
+    const ext = (file.name.split(".").pop() || "").toLowerCase();
+    const allowed = new Set(["docx", "xlsx", "xls", "csv", "pdf", "txt", "md", "json", "html", "htm"]);
+    const area = document.getElementById("importPreviewArea");
+    area.style.display = "";
+    if (!allowed.has(ext)) {
+      pendingParse = null;
+      const docHint = ext === "doc"
+        ? "旧版 .doc 暂不支持直接解析，请用 WPS / Word 另存为 <strong>.docx</strong>，或复制全文切到「粘贴文本」导入。"
+        : `暂不支持 .${esc(ext)} 格式，请选择 Word(.docx) / PDF / Excel / TXT / JSON / HTML 文件。`;
+      area.innerHTML = `<div class="warn-banner">⚠️ ${docHint}</div>`;
+      document.getElementById("btnSaveImport").style.display = "none";
+      document.getElementById("btnSaveAndAI").style.display = "none";
+      if (inp) inp.value = "";
+      return;
+    }
+    area.innerHTML = `<div class="preview-box">⏳ 正在解析 <strong>${esc(file.name)}</strong>，请稍候...</div>`;
+    try {
+      const targetDays = parseInt(document.getElementById("impTargetDays").value, 10) || 7;
+      const res = await Parser.parseFile(file, { targetDays });
+      pendingParse = res;
+      if (!importAppendMode) {
+        const defaultName = res.meta?.name || file.name.replace(/\.[^.]+$/, "");
+        document.getElementById("impBankName").value = defaultName;
+        if (res.meta?.icon) document.getElementById("impBankIcon").value = res.meta.icon;
+      }
+      renderImportPreview(file.name, res);
+    } catch (e) {
+      pendingParse = null;
+      area.innerHTML = `<div class="warn-banner">❌ 解析失败：${esc(e.message)}</div>`;
+      document.getElementById("btnSaveImport").style.display = "none";
+      document.getElementById("btnSaveAndAI").style.display = "none";
+    } finally {
+      if (inp) inp.value = "";
+    }
+  }
+
+  function handlePasteParse() {
+    const raw = document.getElementById("pasteArea").value.trim();
+    if (!raw) { toast("请先粘贴题库内容"); return; }
+    const targetDays = parseInt(document.getElementById("impTargetDays").value, 10) || 7;
+    try {
+      let res;
+      if (/^[\s`]*[\[{]/.test(raw) || /```json/i.test(raw)) {
+        res = Parser.parseJSONText(raw, { targetDays });
+      } else {
+        const p = Parser.parsePlainText(raw, { targetDays });
+        res = {
+          questions: p.questions,
+          flashcards: [],
+          plan: Parser.generateBasicPlan(p.questions, targetDays),
+          rawText: p.rawText,
+          meta: {},
+          stats: Parser.summarizeQuestions(p.questions),
+          isScannedPdf: false
+        };
+      }
+      pendingParse = res;
+      if (!importAppendMode && !document.getElementById("impBankName").value.trim()) {
+        document.getElementById("impBankName").value = res.meta?.name || "粘贴导入的题库";
+      }
+      renderImportPreview("直接粘贴文本", res);
+    } catch (e) {
+      document.getElementById("importPreviewArea").style.display = "";
+      document.getElementById("importPreviewArea").innerHTML = `<div class="warn-banner">❌ 解析失败：${esc(e.message)}</div>`;
+    }
+  }
+
+  function fillSamplePaste() {
+    document.getElementById("pasteArea").value = `第一章 细胞与组织
+一、单选题
+1. 细胞内被称为“动力工厂”的细胞器是（ B ）
+A. 核糖体  B. 线粒体  C. 高尔基体  D. 溶酶体
+解析：线粒体是有氧呼吸产生 ATP 的主要场所。
+
+二、多选题
+2. 下列属于真核细胞基本结构的有
+A. 细胞膜
+B. 细胞质
+C. 细胞核
+D. 芽孢
+答案：ABC
+
+三、判断题
+3. 核糖体具有双层膜结构。（ × ）
+
+四、填空题
+4. 细胞周期分为间期和 ____ 期，其中 DNA 复制发生在 ____ 期。
+答案：分裂；S
+
+五、简答题
+5. 简述线粒体的主要生理功能。
+答案：1. 通过氧化磷酸化合成 ATP，为细胞供能；2. 参与细胞凋亡调控与钙离子稳态维持。`;
+    handlePasteParse();
+  }
+
+  function renderImportPreview(sourceLabel, res) {
+    const area = document.getElementById("importPreviewArea");
+    area.style.display = "";
+    const st = res.stats;
+
+    let scannedWarn = "";
+    if (res.isScannedPdf) {
+      scannedWarn = `<div class="warn-banner">⚠️ 检测到该 PDF（共 ${res.pdfPages} 页）几乎无可选中文字，很可能是<strong>纯图片扫描版 PDF</strong>！建议先用微信/WPS/夸克扫描王 OCR 转成文字或 Word 后再导入，或直接粘贴识别后的文字。</div>`;
+    }
+
+    const typeSummary = [
+      st.byType.single + st.byType.case + st.byType.b1 ? `单选 ${st.byType.single + st.byType.case + st.byType.b1}` : "",
+      st.byType.multi ? `多选 ${st.byType.multi}` : "",
+      st.byType.judge ? `判断 ${st.byType.judge}` : "",
+      st.byType.blank ? `填空 ${st.byType.blank}` : "",
+      st.byType.short ? `简答 ${st.byType.short}` : ""
+    ].filter(Boolean).join(" · ") || "暂未识别到规范题目";
+
+    const previewItems = res.questions.slice(0, 5).map((q) => `
+      <div class="preview-item">
+        <div><strong>[${esc(q.typeLabel)}] Q${q.num}</strong>（${esc(q.chapter)}）${esc(q.stem.slice(0, 80))}${q.stem.length > 80 ? "..." : ""}</div>
+        <div style="color:var(--muted);margin-top:3px">答案：<strong>${esc(q.ans || "缺失")}</strong> ${q.opts.length ? `· ${q.opts.length}个选项` : ""} ${q.cue ? "· 🎯已含题眼" : ""}</div>
+      </div>
+    `).join("");
+
+    const aiFallbackBar = (res.rawText && res.rawText.length > 20) ? `
+      <div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <span style="font-size:0.8rem;color:var(--muted)">原文件排版太乱、识别不全？</span>
+        <button class="btn sm accent" id="btnAiExtract" onclick="App.runAIExtractFromPending()">🤖 用 AI 智能拆题（支持任意乱排版）</button>
+        <button class="btn sm" onclick="App.copyExtractRelayFromPending()">📋 复制零 Key 拆题提示词</button>
+      </div>
+    ` : "";
+
+    area.innerHTML = `<div class="preview-box">
+      <div><strong>📊 识别报告（${esc(sourceLabel)}）：</strong>共识别 <strong style="color:var(--primary)">${st.total}</strong> 题（${typeSummary}）</div>
+      <div style="font-size:0.81rem;color:var(--muted);margin-top:3px">
+        答案完整率：<strong>${st.ansRate}%</strong> · 已含题眼：<strong>${st.withCue}</strong> 题 · 闪卡：<strong>${(res.flashcards || []).length}</strong> 张 · 自动检出重复：<strong>${st.dups}</strong> 题
+      </div>
+      ${scannedWarn}
+      ${previewItems ? `<div class="preview-list">${previewItems}</div>` : `<div style="margin-top:8px;color:var(--warn)">未按常规题号匹配到题目，可点击下方「🤖 用 AI 智能拆题」自动识别！</div>`}
+      ${aiFallbackBar}
+    </div>`;
+
+    const hasQs = st.total > 0;
+    document.getElementById("btnSaveImport").style.display = hasQs ? "" : "none";
+    document.getElementById("btnSaveAndAI").style.display = (hasQs && !importAppendMode) ? "" : "none";
+  }
+
+  async function runAIExtractFromPending() {
+    if (!pendingParse || !pendingParse.rawText) return;
+    const cfg = Store.getAIConfig();
+    if (!cfg.apiKey && cfg.preset !== "ollama") {
+      toast("请先配置 API Key，或点右侧「复制零 Key 拆题提示词」免费处理！", 3200);
+      openAICfgModal();
+      return;
+    }
+    const btn = document.getElementById("btnAiExtract");
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ AI 拆题中..."; }
+    try {
+      const extracted = await AI.extractQuestionsWithAI(
+        pendingParse.rawText,
+        cfg,
+        (p) => { if (btn) btn.textContent = p.message; }
+      );
+      const targetDays = parseInt(document.getElementById("impTargetDays").value, 10) || 7;
+      const questions = Parser.postProcessQuestions(extracted, targetDays);
+      pendingParse = {
+        questions,
+        flashcards: [],
+        plan: Parser.generateBasicPlan(questions, targetDays),
+        rawText: pendingParse.rawText,
+        meta: pendingParse.meta || {},
+        stats: Parser.summarizeQuestions(questions),
+        isScannedPdf: false
+      };
+      renderImportPreview("🤖 AI 智能拆题结果", pendingParse);
+      toast(`🎉 AI 成功拆出 ${questions.length} 道规范试题！`);
+    } catch (e) {
+      toast("❌ AI 拆题失败：" + e.message, 3800);
+      if (btn) { btn.disabled = false; btn.textContent = "🤖 用 AI 智能拆题（支持任意乱排版）"; }
+    }
+  }
+
+  function copyExtractRelayFromPending() {
+    if (!pendingParse || !pendingParse.rawText) return;
+    const subject = document.getElementById("impBankName").value.trim() || "期末复习";
+    const chunk = AI.splitTextIntoChunks(pendingParse.rawText, 4500)[0];
+    const prompt = AI.buildExtractRelayPrompt(chunk, subject);
+    copyText(prompt, "✅ 已复制拆题提示词！粘给 DeepSeek/豆包，再把返回的 JSON 粘回「直接粘贴」标签即可！");
+  }
+
+  async function confirmImport(openAIAfter) {
+    if (!pendingParse || !pendingParse.questions.length) return;
+    const targetDays = parseInt(document.getElementById("impTargetDays").value, 10) || 7;
+
+    if (importAppendMode && currentBank) {
+      const merged = currentBank.questions.concat(pendingParse.questions);
+      currentBank.questions = Parser.postProcessQuestions(merged, currentBank.targetDays || targetDays);
+      if (pendingParse.flashcards && pendingParse.flashcards.length) {
+        currentBank.flashcards = (currentBank.flashcards || []).concat(pendingParse.flashcards);
+      }
+      currentBank.plan = Parser.generateBasicPlan(currentBank.questions, currentBank.targetDays || targetDays);
+      await Store.saveBank(currentBank);
+      closeModal("modalImport");
+      await openBank(currentBank.id, "quiz");
+      toast(`✅ 已追加 ${pendingParse.questions.length} 道新题！`);
+      return;
+    }
+
+    const name = document.getElementById("impBankName").value.trim() || "未命名冲刺题库";
+    const icon = document.getElementById("impBankIcon").value || "📘";
+    const questions = Parser.postProcessQuestions(pendingParse.questions, targetDays);
+    const plan = (pendingParse.plan && pendingParse.plan.length)
+      ? pendingParse.plan
+      : Parser.generateBasicPlan(questions, targetDays);
+
+    const bank = await Store.saveBank({
+      id: Store.genId("bank"),
+      name,
+      icon,
+      desc: pendingParse.meta?.desc || `共 ${questions.length} 题，支持单选/多选/判断/填空/简答，导入即刷。`,
+      targetDays: plan.length || targetDays,
+      aiEnhanced: questions.some((q) => q.cue || q.tip),
+      questions,
+      flashcards: pendingParse.flashcards || [],
+      plan
+    });
+
+    closeModal("modalImport");
+    await openBank(bank.id, "quiz");
+    toast(`🎉 成功导入《${bank.name}》（共 ${questions.length} 题）！`);
+    if (openAIAfter) {
+      openEnhanceModal();
+    }
+  }
+
+  // ========= 弹窗 2：AI 满血加工 / 零 Key 接力 =========
+  function openEnhanceModal() {
+    if (!currentBank) return;
+    const cfg = Store.getAIConfig();
+    const ready = !!cfg.apiKey || cfg.preset === "ollama";
+    const stats = Parser.summarizeQuestions(currentBank.questions || []);
+    const missing = stats.total - stats.withCue;
+
+    document.getElementById("byokStatusBanner").innerHTML = ready
+      ? `✅ 当前已连接模型：<strong>${esc(cfg.model)}</strong> · 本库共 <strong>${stats.total}</strong> 题（其中 <strong>${missing}</strong> 题缺少题眼解析）。估算耗时约 ${Math.max(1, Math.ceil(missing / 12))} 批请求。`
+      : `⚠️ 你还未填写 API Key。<button class="btn sm primary" style="margin-left:6px" onclick="App.openAICfgModal()">去填 Key（DeepSeek/智谱等）</button> 或者直接切换到右侧<strong>「📋 零 Key 免费提示词接力」</strong>免费使用！`;
+
+    const daysSel = document.getElementById("aiPlanDays");
+    const dStr = String(currentBank.targetDays || 7);
+    if ([...daysSel.options].some((o) => o.value === dStr)) daysSel.value = dStr;
+
+    // 填充零 Key 接力批次下拉
+    const relaySel = document.getElementById("relayChunkSel");
+    const chunkSize = 25;
+    const total = currentBank.questions.length;
+    relaySel.innerHTML = "";
+    for (let s = 0; s < total; s += chunkSize) {
+      const e = Math.min(total, s + chunkSize);
+      const opt = document.createElement("option");
+      opt.value = `${s},${chunkSize}`;
+      opt.textContent = `第 ${Math.floor(s / chunkSize) + 1} 批（Q${s + 1} ~ Q${e}）`;
+      relaySel.appendChild(opt);
+    }
+    document.getElementById("relayPasteJSON").value = "";
+    document.getElementById("aiProgressBox").style.display = "none";
+
+    switchAIMode(ready ? "byok" : "relay");
+    openModal("modalAI");
+  }
+
+  function switchAIMode(mode) {
+    document.getElementById("aiTabByok").classList.toggle("active", mode === "byok");
+    document.getElementById("aiTabRelay").classList.toggle("active", mode === "relay");
+    document.getElementById("aiModeByok").style.display = mode === "byok" ? "" : "none";
+    document.getElementById("aiModeRelay").style.display = mode === "relay" ? "" : "none";
+  }
+
+  async function startBatchEnhance() {
+    if (!currentBank) return;
+    const cfg = Store.getAIConfig();
+    if (!cfg.apiKey && cfg.preset !== "ollama") {
+      toast("请先配置 API Key，或切到「零 Key 提示词接力」免费处理");
+      openAICfgModal();
+      return;
+    }
+
+    const opts = {
+      enrichQuestions: document.getElementById("chkEnrichQ").checked,
+      onlyMissing: document.getElementById("chkOnlyMissing").checked,
+      generateCards: document.getElementById("chkGenCards").checked,
+      cardCount: parseInt(document.getElementById("aiCardCount").value, 10) || 25,
+      generatePlan: document.getElementById("chkGenPlan").checked,
+      targetDays: parseInt(document.getElementById("aiPlanDays").value, 10) || 7
+    };
+
+    aiAbortController = new AbortController();
+    document.getElementById("btnStartAI").style.display = "none";
+    document.getElementById("btnStopAI").style.display = "";
+    const pBox = document.getElementById("aiProgressBox");
+    pBox.style.display = "";
+    document.getElementById("aiProgressText").textContent = "正在启动 AI 加工流水线...";
+    document.getElementById("aiProgressBar").style.width = "5%";
+    document.getElementById("aiProgressPct").textContent = "5%";
+
+    try {
+      await AI.enhanceBankWithAI(
+        currentBank,
+        cfg,
+        opts,
+        (p) => {
+          document.getElementById("aiProgressText").textContent = p.message;
+          const pct = Math.max(5, Math.min(100, p.pct || 0));
+          document.getElementById("aiProgressBar").style.width = pct + "%";
+          document.getElementById("aiProgressPct").textContent = pct + "%";
+        },
+        async (updatedBank) => {
+          await Store.saveBank(updatedBank);
+          updateBankToolbar();
+        },
+        aiAbortController.signal
+      );
+      await Store.saveBank(currentBank);
+      initFilters();
+      updateBankToolbar();
+      applyFilter();
+      toast("🎉 AI 满血加工全部完成！题眼、闪卡与冲刺路线已就绪！");
+    } catch (e) {
+      toast("⚠️ " + e.message, 3800);
+      initFilters();
+      updateBankToolbar();
+      applyFilter();
+    } finally {
+      aiAbortController = null;
+      document.getElementById("btnStartAI").style.display = "";
+      document.getElementById("btnStopAI").style.display = "none";
+    }
+  }
+
+  function stopBatchEnhance() {
+    if (aiAbortController) aiAbortController.abort();
+  }
+
+  function copyRelayPrompt() {
+    if (!currentBank) return;
+    const [startStr, cntStr] = (document.getElementById("relayChunkSel").value || "0,25").split(",");
+    const includeMeta = document.getElementById("relayIncludeMeta").checked;
+    const prompt = AI.buildEnhanceRelayPrompt(currentBank, parseInt(startStr, 10), parseInt(cntStr, 10), includeMeta);
+    copyText(prompt, "✅ 已复制本批 AI 加工提示词！发给 DeepSeek / 豆包 / Kimi 即可！");
+  }
+
+  async function applyRelayJSON() {
+    if (!currentBank) return;
+    const raw = document.getElementById("relayPasteJSON").value.trim();
+    if (!raw) { toast("请先粘贴 AI 返回的 JSON 内容"); return; }
+    try {
+      const res = AI.mergeEnhanceRelayJSON(currentBank, raw);
+      await Store.saveBank(currentBank);
+      initFilters();
+      updateBankToolbar();
+      applyFilter();
+      document.getElementById("relayPasteJSON").value = "";
+      toast(`🎉 合并成功：更新 ${res.updatedQ} 题题眼，新增 ${res.addedCards} 张闪卡${res.updatedPlan ? "，已更新冲刺路线" : ""}！`, 3200);
+    } catch (e) {
+      toast("❌ 合并失败，请检查粘贴的 JSON 是否完整：" + e.message, 3800);
+    }
+  }
+
+  // ========= 弹窗 3：AI 接口配置 =========
+  function openAICfgModal() {
+    const cfg = Store.getAIConfig();
+    const sel = document.getElementById("cfgPreset");
+    sel.innerHTML = Object.entries(AI.PRESETS).map(([k, v]) => `<option value="${k}">${esc(v.label)}</option>`).join("");
+    sel.value = cfg.preset || "deepseek";
+    document.getElementById("cfgBaseUrl").value = cfg.baseUrl || "";
+    document.getElementById("cfgModel").value = cfg.model || "";
+    document.getElementById("cfgApiKey").value = cfg.apiKey || "";
+    document.getElementById("cfgBatchSize").value = cfg.batchSize || 12;
+    document.getElementById("cfgPresetHint").textContent = AI.PRESETS[sel.value]?.hint || "";
+    document.getElementById("cfgTestResult").style.display = "none";
+    openModal("modalAICfg");
+  }
+
+  function onPresetChange(presetKey) {
+    const p = AI.PRESETS[presetKey];
+    if (!p) return;
+    if (p.baseUrl) document.getElementById("cfgBaseUrl").value = p.baseUrl;
+    if (p.model) document.getElementById("cfgModel").value = p.model;
+    document.getElementById("cfgPresetHint").textContent = p.hint || "";
+  }
+
+  function toggleKeyVisible() {
+    const inp = document.getElementById("cfgApiKey");
+    inp.type = inp.type === "password" ? "text" : "password";
+  }
+
+  function readAICfgForm() {
+    return {
+      preset: document.getElementById("cfgPreset").value,
+      baseUrl: document.getElementById("cfgBaseUrl").value.trim(),
+      model: document.getElementById("cfgModel").value.trim(),
+      apiKey: document.getElementById("cfgApiKey").value.trim(),
+      batchSize: parseInt(document.getElementById("cfgBatchSize").value, 10) || 12
+    };
+  }
+
+  function saveAICfg() {
+    const cfg = readAICfgForm();
+    Store.saveAIConfig(cfg);
+    refreshAITopBadge();
+    closeModal("modalAICfg");
+    toast("💾 AI 配置已保存在本机浏览器！");
+  }
+
+  async function testAICfg() {
+    const cfg = readAICfgForm();
+    const box = document.getElementById("cfgTestResult");
+    box.style.display = "";
+    box.innerHTML = `<div class="preview-box">⏳ 正在测试连接 ${esc(cfg.model)} ...</div>`;
+    try {
+      const reply = await AI.testConnection(cfg);
+      box.innerHTML = `<div class="preview-box" style="border-color:var(--ok);color:var(--ok)">✅ 连接成功！模型回复：${esc(reply)}</div>`;
+    } catch (e) {
+      box.innerHTML = `<div class="warn-banner">❌ 连接失败：${esc(e.message)}</div>`;
+    }
+  }
+
+  // ========= 全局拖拽 & 键盘快捷键 =========
+  function bindGlobalEvents() {
+    const dz = document.getElementById("dropzone");
+    ["dragenter", "dragover"].forEach((ev) => {
+      dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+    });
+    ["dragleave", "drop"].forEach((ev) => {
+      dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("dragover"); });
+    });
+    dz.addEventListener("drop", (e) => {
+      const f = e.dataTransfer?.files?.[0];
+      if (f) handleFileSelect(f);
+    });
+
+    // 绑定手机端左右滑动切题与闪卡滑屏
+    attachSwipeHandler(
+      "quizSwipeStage",
+      "quizSwipePill",
+      () => { if (curIdx < filtered.length - 1) move(1); else toast("已经是最后一题啦"); },
+      () => { if (curIdx > 0) move(-1); else toast("已经是第一题啦"); },
+      () => ({
+        left: curIdx < filtered.length - 1 ? "松手切下一题 →" : "已到最后一题",
+        right: curIdx > 0 ? "← 松手回上一题" : "已是第一题"
+      })
+    );
+    attachSwipeHandler(
+      "fcSwipeStage",
+      "fcSwipePill",
+      () => { if (fcIdx < fcFiltered.length - 1) moveFc(1); else toast("已经是最后一张闪卡啦"); },
+      () => { if (fcIdx > 0) moveFc(-1); else toast("已经是第一张闪卡啦"); },
+      () => ({
+        left: fcIdx < fcFiltered.length - 1 ? "松手看下一张 →" : "已到最后一张",
+        right: fcIdx > 0 ? "← 松手看上一张" : "已是第一张"
+      })
+    );
+
+    // 点击遮罩关闭弹窗
+    document.querySelectorAll(".modal-backdrop").forEach((bd) => {
+      bd.addEventListener("click", (e) => {
+        if (e.target === bd) bd.classList.remove("open");
+      });
+    });
+
+    document.addEventListener("keydown", (e) => {
+      // 在输入框/弹窗打开时不拦截快捷键
+      const tag = (e.target && e.target.tagName) || "";
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+      if (document.querySelector(".modal-backdrop.open")) return;
+      if (!currentBank) return;
+
+      if (document.getElementById("viewQuizPure").style.display !== "none") {
+        const q = filtered[curIdx];
+        if (!q) return;
+        const k = e.key.toUpperCase();
+        const map = { "1": "A", "2": "B", "3": "C", "4": "D", "5": "E", "6": "F", A: "A", B: "B", C: "C", D: "D", E: "E", F: "F" };
+        if (map[k] && !e.ctrlKey && !e.metaKey && !e.altKey && !["blank", "short"].includes(q.type)) {
+          pickOpt(map[k]);
+        } else if (e.key === "Enter") {
+          if (q.type === "multi" && !progress.answers[q.id] && !reciteMode && multiDraft.size > 0) {
+            submitMulti();
+          } else {
+            move(1);
+          }
+        } else if (e.key === "ArrowRight") {
+          move(1);
+        } else if (e.key === "ArrowLeft") {
+          move(-1);
+        }
+      } else if (document.getElementById("hubViewCards").style.display !== "none" && document.getElementById("viewHub").style.display !== "none") {
+        if (e.key === " " || e.key === "Enter") { e.preventDefault(); flipFc(); }
+        else if (e.key === "ArrowRight") moveFc(1);
+        else if (e.key === "ArrowLeft") moveFc(-1);
+      }
+    });
+  }
+
+  // ========= 启动 =========
+  async function init() {
+    document.documentElement.style.setProperty("--fs", (prefs.fs || 17) + "px");
+    setTheme(prefs.theme || "warm");
+    refreshAITopBadge();
+    bindGlobalEvents();
+    initPWA();
+    await Store.ensureSeedData();
+    await renderHome();
+  }
+
+  global.App = {
+    setTheme, stepFont, setExactFont, goHome, openBank, openBankPure, openBankAndEnhance,
+    switchHubTab, switchTab, syncHubFilterCount, openChapterPure,
+    enterPureQuiz, exitPureQuiz, openQuizSheet, closeQuizSheet,
+    toggleCurrentStar, editCurrentQuestion, copyCurrentAskAI, redoCurrentQuestion,
+    deleteBankById, exportBankById,
+    applyFilter, resetFilters, toggleRecite, toggleShuffle, toggleDedup, startMock50, toggleMobileFilters, renderQuiz,
+    pickOpt, clearMultiDraft, submitMulti, submitBlank, revealSubjective, rateSubjective, aiGradeShort,
+    generateSingleAI, setTutorStyle, saveKillerToQuestion, saveKillerFlashcard,
+    runVariantTest, pickVariantOpt, closeVariantTest,
+    openTutorSheet, closeTutorSheet, clearTutorChat, sendTutorMsg, saveTutorReplyToNote, copyTutorReply,
+    redoOne, move, goIdx, toggleJump, toggleStar, copyAskAI,
+    toggleFcTodo, renderFlashcard, flipFc, moveFc, markFc, addManualFlashcard,
+    rebuildBasicPlanDays, openDay, jumpWrongQuiz, resetProgress,
+    exportCurrentHTML, exportCurrentJSON,
+    openImportModal, closeModal, switchImportMode, handleFileSelect, handlePasteParse, fillSamplePaste,
+    runAIExtractFromPending, copyExtractRelayFromPending, confirmImport, toggleMobileDrawer,
+    openEnhanceModal, switchAIMode, startBatchEnhance, stopBatchEnhance, copyRelayPrompt, applyRelayJSON,
+    openAICfgModal, onPresetChange, toggleKeyVisible, saveAICfg, testAICfg,
+    triggerPWAInstall, dismissPWABanner, copySiteUrl, openImgLightbox, closeImgLightbox, restoreOfficialBanks,
+    openEditQuestion, onEditTypeChange, updateEditOption, addEditOption, removeEditOption,
+    toggleEditAns, saveEditQuestion, deleteEditingQuestion, deleteQuestionById,
+    openManageQsModal, setMqFilter, renderManageQsList, jumpToQuestionById, purgeDuplicateQuestions
+  };
+
+  document.addEventListener("DOMContentLoaded", init);
+})(window);

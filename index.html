@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>万能期末冲刺刷题站 · 导入即刷 &amp; AI 智能题眼闪卡</title>
+  <meta name="description" content="护眼极简通用大学生刷题站：支持 Word / PDF / Excel / TXT / HTML 万能导题，全题型支持（单选/多选/判断/填空/简答），支持 BYOK 自带 API Key 一键生成题眼/闪卡/N天路线，或零 Key 提示词接力，并可一键导出单文件 HTML 发给同学。" />
+  <meta name="theme-color" id="metaThemeColor" content="#F5F0E6" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="冲刺刷题" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="css/styles.css?v=3.2" />
+</head>
+<body>
+
+  <!-- 顶部极简导航 -->
+  <header class="topbar">
+    <div class="brand" id="topBrand">
+      <button class="nav-back" id="btnBackHome" style="display:none" onclick="App.goHome()">🏠<span class="hide-xs"> 全部科目</span></button>
+      <span id="brandTitle" class="brand-title">📚 万能期末冲刺刷题站</span>
+      <span class="badge-rank" id="rankBadge" style="display:none">冲刺中</span>
+      <button class="icon-btn mobile-menu-btn" id="btnMobileTools" onclick="App.toggleMobileDrawer()" title="主题、字号、AI加工与更多工具">⚙️ 工具</button>
+    </div>
+    <div class="controls" id="topControls">
+      <button class="icon-btn highlight" onclick="App.openImportModal()">+ 导入题库</button>
+      <button class="icon-btn" id="btnAICfgTop" onclick="App.openAICfgModal()">🤖 AI 配置</button>
+      <button class="icon-btn" id="btnInstallTop" style="display:none" onclick="App.triggerPWAInstall()" title="添加到手机桌面像App一样全屏使用">📲 装App</button>
+      <button class="icon-btn" id="thWarm" onclick="App.setTheme('warm')" title="暖纸米黄护眼">📜 暖纸</button>
+      <button class="icon-btn" id="thGreen" onclick="App.setTheme('green')" title="柔绿护眼">🌿 柔绿</button>
+      <button class="icon-btn" id="thDark" onclick="App.setTheme('dark')" title="夜间深色">🌙 夜间</button>
+      <button class="icon-btn" onclick="App.stepFont(-1)" title="缩小字号">A-</button>
+      <button class="icon-btn" onclick="App.stepFont(1)" title="放大字号">A+</button>
+    </div>
+  </header>
+
+  <!-- 视图 1：多科目首页看板 -->
+  <main class="wrap" id="viewHome">
+    <section class="hero">
+      <h1>导入任何题库 · 秒变护眼冲刺站</h1>
+      <p>完全继承「暖纸/柔绿/夜间」极简刷题手感，支持单选、多选、判断、填空、简答全题型；数据保存在本机浏览器，加工完可一键导出单文件 HTML 发给全班同学。</p>
+      <div class="pill-row">
+        <span class="pill">🏛️ 内置 4 科官方满血题库（2,926 题）</span>
+        <span class="pill">📄 支持再导入 Word / PDF / Excel / TXT</span>
+        <span class="pill">🎯 单选 · 多选 · 判断 · 填空 · 简答</span>
+        <span class="pill">🤖 自带 Key 全自动 / 零 Key 提示词接力</span>
+      </div>
+      <div class="hero-actions">
+        <button class="btn primary" onclick="App.openImportModal()">📥 导入新题库（Word / PDF / Excel / 粘贴）</button>
+        <button class="btn" onclick="App.restoreOfficialBanks()">🔄 同步 / 恢复官方题库</button>
+        <button class="btn" onclick="AppExporter.downloadExcelTemplate()">📊 下载标准 Excel 模板</button>
+      </div>
+    </section>
+
+    <!-- PWA 手机桌面安装引导条（已安装为独立 App 时自动隐藏） -->
+    <section class="pwa-banner" id="pwaBanner" style="display:none">
+      <div class="pwa-banner-left">
+        <span class="pwa-banner-icon">📲</span>
+        <div>
+          <strong>添加到手机桌面 · 秒变全屏离线刷题 App</strong>
+          <div class="pwa-banner-sub" id="pwaBannerSub">无地址栏遮挡、支持地铁/考场断网离线刷题、左右手势滑屏切题。</div>
+        </div>
+      </div>
+      <div class="pwa-banner-actions">
+        <a class="btn sm primary" href="downloads/冲刺刷题-安卓版.apk" download="冲刺刷题-安卓版.apk" style="text-decoration:none">🤖 下载安卓 App (.apk)</a>
+        <button class="btn sm" onclick="App.triggerPWAInstall()">iPhone / 桌面指引</button>
+        <button class="mini-btn" onclick="App.dismissPWABanner()" title="暂不提醒">✕</button>
+      </div>
+    </section>
+
+    <section class="bank-grid" id="bankGrid"></section>
+
+    <section class="footer-box">
+      <div>
+        <strong>📥 同学发来什么格式都能导</strong>
+        直接拖入 Word（.docx 含表格）、Excel（.xlsx/.csv）、PDF、TXT、JSON，甚至把你已有的诊断学/预防医学 HTML 拖进来也能秒识别。
+      </div>
+      <div>
+        <strong>✨ 没 Key 能用，有 Key 满血</strong>
+        无 AI 时本地秒解析立刻开刷；配好 DeepSeek/智谱/硅基流动 Key 可一键批量生成「题眼+秒选+闪卡+冲刺路线」，没 Key 也能用免费「提示词接力」。
+      </div>
+      <div>
+        <strong>📤 一个人加工，全班直接刷</strong>
+        点科目卡片上的「导出独立 HTML」，生成一个零依赖单文件发到班级群，同学点开就能享受完整护眼刷题体验，无需任何配置。
+      </div>
+    </section>
+  </main>
+
+  <!-- 视图 2：科目大厅（选章节 / 闪卡 / 冲刺路线 / 错题雷达 / 管理工具） -->
+  <main class="wrap narrow" id="viewHub" style="display:none">
+    <!-- 科目总览与主入口卡片 -->
+    <section class="hub-hero-card">
+      <div class="hub-hero-top">
+        <div>
+          <div class="hub-kicker" id="hubMetaLine">共 0 题 · 0 闪卡</div>
+          <h2 class="hub-title" id="hubTitle">科目名称</h2>
+        </div>
+        <button class="btn primary" onclick="App.enterPureQuiz()">继续刷题 →</button>
+      </div>
+      <div class="hub-prog-row">
+        <div class="progress-line" style="flex:1;margin:0"><div class="progress-fill" id="hubProgFill" style="width:0%"></div></div>
+        <span class="hub-prog-txt" id="hubProgTxt">0%</span>
+      </div>
+      <div class="hub-quick-row">
+        <button class="hub-quick-btn" onclick="App.enterPureQuiz({state:'todo'})">刷未做题</button>
+        <button class="hub-quick-btn" onclick="App.enterPureQuiz({state:'wrong'})">只刷错题 <span id="hubWrongCnt">0</span></button>
+        <button class="hub-quick-btn" onclick="App.enterPureQuiz({state:'star'})">收藏难题</button>
+        <button class="hub-quick-btn" onclick="App.startMock50()">随机50题</button>
+        <button class="hub-quick-btn" onclick="App.enterPureQuiz({recite:true})">背题模式</button>
+      </div>
+    </section>
+
+    <!-- 科目大厅 4 大功能切页（简洁无花哨表情） -->
+    <div class="hub-tabs">
+      <button class="hub-tab active" id="tabChapters" onclick="App.switchHubTab('chapters')">按章刷题</button>
+      <button class="hub-tab" id="tabPlan" onclick="App.switchHubTab('plan')">冲刺路线</button>
+      <button class="hub-tab" id="tabCards" onclick="App.switchHubTab('cards')">题眼闪卡</button>
+      <button class="hub-tab" id="tabWrong" onclick="App.switchHubTab('wrong')">错题雷达</button>
+    </div>
+
+    <!-- 2.1 按章刷题 & 高级筛选 -->
+    <section id="hubViewChapters">
+      <div class="filter-bar" id="quizFilterBar">
+        <select id="fDay" onchange="App.syncHubFilterCount()"><option value="all">全部天数</option></select>
+        <select id="fChap" onchange="App.syncHubFilterCount()"><option value="all">全部章节</option></select>
+        <select id="fType" onchange="App.syncHubFilterCount()"><option value="all">全部题型</option></select>
+        <select id="fState" onchange="App.syncHubFilterCount()">
+          <option value="all">全部状态</option>
+          <option value="todo">仅看未做</option>
+          <option value="wrong">仅看错题</option>
+          <option value="star">仅看收藏</option>
+          <option value="warn">争议提醒</option>
+          <option value="nocue">缺少题眼</option>
+        </select>
+        <button class="pill-toggle" id="btnRecite" onclick="App.toggleRecite()">背题</button>
+        <button class="pill-toggle" id="btnShuffle" onclick="App.toggleShuffle()">乱序</button>
+        <button class="pill-toggle" id="btnDedup" onclick="App.toggleDedup()">去重</button>
+        <button class="btn sm primary" id="btnStartFiltered" onclick="App.enterPureQuiz()" style="margin-left:auto">开始刷所选题目 →</button>
+      </div>
+      <div class="chap-grid" id="hubChapGrid"></div>
+    </section>
+
+    <!-- 2.2 冲刺路线 -->
+    <section id="hubViewPlan" style="display:none">
+      <div class="filter-bar">
+        <span style="font-size:0.84rem;font-weight:700">冲刺天数：</span>
+        <select id="planDaysSel" onchange="App.rebuildBasicPlanDays(this.value)">
+          <option value="3">3 天极速抱佛脚</option>
+          <option value="5">5 天高效冲刺</option>
+          <option value="7">7 天一周稳过</option>
+          <option value="10">10 天高分冲刺</option>
+          <option value="14">14 天系统复习</option>
+        </select>
+        <button class="btn sm accent" style="margin-left:auto" onclick="App.openEnhanceModal()">AI 智能重排路线</button>
+      </div>
+      <div class="day-list" id="planHost"></div>
+    </section>
+
+    <!-- 2.3 题眼闪卡 -->
+    <section id="hubViewCards" style="display:none">
+      <div class="filter-bar">
+        <select id="fcCat" onchange="App.renderFlashcard(true)"><option value="all">全部模块</option></select>
+        <button class="pill-toggle" id="fcOnlyTodo" onclick="App.toggleFcTodo()">仅看未记住</button>
+        <button class="btn sm" onclick="App.addManualFlashcard()">+ 手动加卡</button>
+        <span style="margin-left:auto;font-size:0.82rem;color:var(--muted)" id="fcProgress"></span>
+      </div>
+      <div class="swipe-stage" id="fcSwipeStage">
+        <div class="swipe-pill" id="fcSwipePill"></div>
+        <div id="fcHost"></div>
+      </div>
+    </section>
+
+    <!-- 2.4 错题统计雷达 -->
+    <section id="hubViewWrong" style="display:none">
+      <div class="stats-grid" id="statsGrid"></div>
+      <div class="card" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+          <strong>各章节掌握雷达</strong>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn sm primary" onclick="App.jumpWrongQuiz()">一键只刷错题</button>
+            <button class="btn sm" onclick="App.resetProgress()">重置本库记录</button>
+          </div>
+        </div>
+        <div id="chapStats"></div>
+      </div>
+      <div class="card" id="warnCard" style="display:none">
+        <strong>争议 / 疑似错标提醒汇总</strong>
+        <div id="warnList" style="margin-top:10px;font-size:0.88rem"></div>
+      </div>
+    </section>
+
+    <!-- 科目管理工具区（安静放在大厅底部，绝不打扰刷题） -->
+    <section class="hub-manage-bar">
+      <span class="hub-manage-label">题库管理与加工</span>
+      <div class="hub-manage-btns">
+        <button class="btn sm accent" onclick="App.openEnhanceModal()">AI 满血加工 / 接力</button>
+        <button class="btn sm" onclick="App.openManageQsModal()">题目管理 / 修题</button>
+        <button class="btn sm" onclick="App.openImportModal(true)">追加题目</button>
+        <button class="btn sm" onclick="App.exportCurrentHTML()">导出独立HTML</button>
+        <button class="btn sm" onclick="App.exportCurrentJSON()">导出JSON</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 视图 3：100% 纯净沉浸刷题页（无边框纸张感，眼里只有题目与选项） -->
+  <main class="pure-quiz-shell" id="viewQuizPure" style="display:none">
+    <header class="pure-topbar">
+      <button class="pure-icon-btn" onclick="App.exitPureQuiz()" aria-label="返回科目大厅" title="返回科目大厅">‹</button>
+      <div class="pure-counter" id="pureCounter">1 / 10</div>
+      <div class="pure-top-right">
+        <button class="pure-icon-btn" id="pureStarBtn" onclick="App.toggleCurrentStar()" aria-label="收藏本题" title="收藏/标难">☆</button>
+        <button class="pure-icon-btn" onclick="App.openQuizSheet()" aria-label="更多操作" title="题卡、修题、主题与模式">⋯</button>
+      </div>
+    </header>
+    <div class="pure-progress-track"><div class="pure-progress-fill" id="pureProgFill" style="width:0%"></div></div>
+
+    <div class="pure-stage">
+      <div class="swipe-stage" id="quizSwipeStage">
+        <div class="swipe-pill" id="quizSwipePill"></div>
+        <div id="quizHost"></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 纯净刷题页底部功能抽屉（右上角 ⋯ 打开：收纳全部次级工具） -->
+  <div class="sheet-backdrop" id="sheetQuizMenu" onclick="if(event.target===this)App.closeQuizSheet()">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <strong>刷题设置与更多操作</strong>
+        <button class="modal-close" onclick="App.closeQuizSheet()">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="sheet-section">
+          <div class="sheet-label">护眼主题</div>
+          <div class="sheet-seg">
+            <button class="sheet-seg-btn" id="shThWarm" onclick="App.setTheme('warm')">暖纸</button>
+            <button class="sheet-seg-btn" id="shThGreen" onclick="App.setTheme('green')">柔绿</button>
+            <button class="sheet-seg-btn" id="shThDark" onclick="App.setTheme('dark')">夜间</button>
+          </div>
+        </div>
+        <div class="sheet-section">
+          <div class="sheet-label">字号大小</div>
+          <div class="sheet-seg">
+            <button class="sheet-seg-btn" onclick="App.setExactFont(15)">小</button>
+            <button class="sheet-seg-btn" onclick="App.setExactFont(17)">标准</button>
+            <button class="sheet-seg-btn" onclick="App.setExactFont(19)">大</button>
+            <button class="sheet-seg-btn" onclick="App.setExactFont(21)">特大</button>
+          </div>
+        </div>
+        <div class="sheet-section">
+          <div class="sheet-label">刷题模式</div>
+          <div class="sheet-seg">
+            <button class="sheet-seg-btn" id="shRecite" onclick="App.toggleRecite()">背题模式</button>
+            <button class="sheet-seg-btn" id="shShuffle" onclick="App.toggleShuffle()">乱序出题</button>
+            <button class="sheet-seg-btn" id="shDedup" onclick="App.toggleDedup()">隐藏重复</button>
+          </div>
+        </div>
+        <div class="sheet-section">
+          <div class="sheet-label">当前题目</div>
+          <div class="sheet-action-grid">
+            <button class="sheet-act-btn" onclick="App.closeQuizSheet();App.toggleJump()">题卡快速跳题</button>
+            <button class="sheet-act-btn" onclick="App.closeQuizSheet();App.editCurrentQuestion()">编辑 / 修改本题</button>
+            <button class="sheet-act-btn" onclick="App.closeQuizSheet();App.copyCurrentAskAI()">复制题目问 AI</button>
+            <button class="sheet-act-btn" onclick="App.closeQuizSheet();App.redoCurrentQuestion()">重做本题</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 问 AI 老师多轮追问抽屉（附带当前题干/选项/答案/解析上下文） -->
+  <div class="sheet-backdrop" id="sheetTutor" onclick="if(event.target===this)App.closeTutorSheet()">
+    <div class="sheet-panel tutor-panel">
+      <div class="sheet-handle"></div>
+      <div class="tutor-head">
+        <div>
+          <strong style="font-size:1.02rem">💬 问 AI 老师</strong>
+          <div class="tutor-sub" id="tutorSub">已自动附带本题题干、选项、答案与解析</div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <button class="mini-btn" onclick="App.clearTutorChat()" title="清空本轮对话">清空</button>
+          <button class="modal-close" onclick="App.closeTutorSheet()">✕</button>
+        </div>
+      </div>
+      <div class="tutor-body" id="tutorBody"></div>
+      <div class="tutor-foot">
+        <input type="text" class="tutor-input" id="tutorInput" placeholder="输入你想追问的地方，一直问到懂..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();App.sendTutorMsg();}" />
+        <button class="btn primary sm" id="tutorSendBtn" onclick="App.sendTutorMsg()">发送</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 1：万能导题中心 -->
+  <div class="modal-backdrop" id="modalImport">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="importModalTitle">📥 导入新题库</h3>
+        <button class="modal-close" onclick="App.closeModal('modalImport')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="seg-tabs">
+          <button class="seg-tab active" id="impTabFile" onclick="App.switchImportMode('file')">📁 上传文件</button>
+          <button class="seg-tab" id="impTabPaste" onclick="App.switchImportMode('paste')">📋 粘贴文本 / JSON</button>
+        </div>
+
+        <div id="impModeFile">
+          <input type="file" id="fileInput" class="sr-file-input" onchange="App.handleFileSelect(this.files[0])" />
+          <label class="dropzone" id="dropzone" for="fileInput">
+            <div class="dropzone-icon">📂</div>
+            <span class="dropzone-cta">点击从手机 / 电脑选择文件</span>
+            <div class="dropzone-sub">支持 Word(.docx) · PDF · Excel(.xlsx/.csv) · TXT · JSON · HTML（电脑端也可直接拖入）</div>
+          </label>
+          <div class="upload-fallback-tip">
+            <span>📱 安卓 App 内若系统限制无法弹出文件？</span>
+            <button type="button" class="inline-link-btn" onclick="App.copySiteUrl()">复制网址在系统浏览器导题</button>
+            <span>或切到</span>
+            <button type="button" class="inline-link-btn" onclick="App.switchImportMode('paste')">粘贴文本</button>
+          </div>
+        </div>
+
+        <div id="impModePaste" style="display:none">
+          <textarea class="text-area" id="pasteArea" rows="7" placeholder="把 Word / 网页 / 学习通 / 雨课堂里的题目直接粘贴到这里，或者粘贴由 DeepSeek/豆包 生成的标准 JSON，然后点击下方「开始解析」..."></textarea>
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary sm" onclick="App.handlePasteParse()">🔍 开始智能识别</button>
+            <button class="btn sm" onclick="App.fillSamplePaste()">🧪 填入多题型示例文本试试</button>
+          </div>
+        </div>
+
+        <div class="form-grid" id="importMetaForm">
+          <div class="field">
+            <label>科目 / 题库名称</label>
+            <input type="text" id="impBankName" placeholder="例如：病理学期末冲刺" />
+          </div>
+          <div class="field">
+            <label>图标 &amp; 计划冲刺天数</label>
+            <div style="display:flex;gap:8px">
+              <select id="impBankIcon" style="width:120px;flex-shrink:0">
+                <option value="📘">📘 综合</option>
+                <option value="🩺">🩺 医学</option>
+                <option value="🧪">🧪 化学</option>
+                <option value="📜">📜 史政</option>
+                <option value="⚖️">⚖️ 法学</option>
+                <option value="💻">💻 计算机</option>
+                <option value="🧮">🧮 数理</option>
+                <option value="🌍">🌍 外语</option>
+              </select>
+              <select id="impTargetDays">
+                <option value="5">5 天冲刺</option>
+                <option value="7" selected>7 天冲刺</option>
+                <option value="10">10 天冲刺</option>
+                <option value="14">14 天冲刺</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="importPreviewArea" style="display:none"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="App.closeModal('modalImport')">取消</button>
+        <button class="btn accent" id="btnSaveAndAI" style="display:none" onclick="App.confirmImport(true)">✅ 导入并打开 AI 满血加工</button>
+        <button class="btn primary" id="btnSaveImport" style="display:none" onclick="App.confirmImport(false)">✅ 立即导入开刷</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 2：AI 满血加工 / 零 Key 提示词接力中心 -->
+  <div class="modal-backdrop" id="modalAI">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>✨ AI 满血加工中心（一键生成题眼 · 秒选 · 闪卡 · 冲刺路线）</h3>
+        <button class="modal-close" onclick="App.closeModal('modalAI')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="seg-tabs">
+          <button class="seg-tab active" id="aiTabByok" onclick="App.switchAIMode('byok')">⚡ 自带 Key 全自动加工</button>
+          <button class="seg-tab" id="aiTabRelay" onclick="App.switchAIMode('relay')">📋 零 Key 免费提示词接力</button>
+        </div>
+
+        <!-- 模式 1：BYOK 全自动 -->
+        <div id="aiModeByok">
+          <div class="preview-box" style="margin-bottom:12px" id="byokStatusBanner"></div>
+
+          <div class="check-list">
+            <label class="check-item">
+              <input type="checkbox" id="chkEnrichQ" checked />
+              <div>
+                <strong>🎯 批量生成每题「题眼 + 一句话秒选」&amp; 自动章节/错标核查</strong>
+                <div style="font-size:0.8rem;color:var(--muted)">若原题缺答案也会自动补全；每批完成自动断点保存，中途暂停不丢进度。</div>
+              </div>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="chkOnlyMissing" checked />
+              <div>
+                <strong>省钱选项：仅加工还缺题眼/解析的题目</strong>
+                <div style="font-size:0.8rem;color:var(--muted)">跳过已经生成过题眼的题目，避免重复消耗 Token。</div>
+              </div>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="chkGenCards" checked />
+              <div>
+                <strong>⚡ 自动提炼高频题眼 / 口诀闪卡</strong>
+                <div style="font-size:0.8rem;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:3px">
+                  建议数量：
+                  <select id="aiCardCount" style="padding:2px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)">
+                    <option value="15">15 张（精简）</option>
+                    <option value="25" selected>25 张（推荐）</option>
+                    <option value="40">40 张（大题库）</option>
+                  </select>
+                </div>
+              </div>
+            </label>
+            <label class="check-item">
+              <input type="checkbox" id="chkGenPlan" checked />
+              <div>
+                <strong>📅 智能定制 N 天冲刺路线（按考点轻重自动分天）</strong>
+                <div style="font-size:0.8rem;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:3px">
+                  冲刺天数：
+                  <select id="aiPlanDays" style="padding:2px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text)">
+                    <option value="3">3 天</option>
+                    <option value="5">5 天</option>
+                    <option value="7" selected>7 天</option>
+                    <option value="10">10 天</option>
+                    <option value="14">14 天</option>
+                  </select>
+                </div>
+              </div>
+            </label>
+          </div>
+
+          <div class="ai-progress-box" id="aiProgressBox" style="display:none;margin-top:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <strong id="aiProgressText">准备中...</strong>
+              <span id="aiProgressPct">0%</span>
+            </div>
+            <div class="progress-line" style="margin-bottom:0"><div class="progress-fill" id="aiProgressBar" style="width:0%"></div></div>
+          </div>
+
+          <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" id="btnStartAI" onclick="App.startBatchEnhance()">🚀 开始全自动满血加工</button>
+            <button class="btn err" id="btnStopAI" style="display:none" onclick="App.stopBatchEnhance()">⏹ 暂停任务（已保存）</button>
+            <button class="btn" onclick="App.openAICfgModal()">⚙️ 修改 API Key / 模型</button>
+          </div>
+        </div>
+
+        <!-- 模式 2：零 Key 提示词接力 -->
+        <div id="aiModeRelay" style="display:none">
+          <div class="preview-box" style="margin-bottom:12px">
+            <strong>💡 完全免费玩法（无需任何 API Key）：</strong>
+            <div style="font-size:0.83rem;color:var(--muted);margin-top:4px">
+              第 1 步：选一批题目点「一键复制加工提示词」，粘贴发给免费网页版 <strong>DeepSeek / 豆包 / Kimi / Gemini</strong>；<br/>
+              第 2 步：把 AI 回复的 JSON 代码块粘到下方框里点「合并入库」，立刻获得同款题眼 + 闪卡 + 路线！
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+            <select id="relayChunkSel" style="padding:7px 10px;border-radius:10px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:0.85rem"></select>
+            <label style="font-size:0.83rem;display:flex;align-items:center;gap:5px">
+              <input type="checkbox" id="relayIncludeMeta" checked /> 顺带生成闪卡 &amp; 冲刺路线
+            </label>
+            <button class="btn primary sm" onclick="App.copyRelayPrompt()">📋 一键复制本批提示词</button>
+          </div>
+          <textarea class="text-area" id="relayPasteJSON" rows="6" placeholder="把 DeepSeek / 豆包 / Kimi 回复的 JSON 粘贴到这里..."></textarea>
+          <div style="margin-top:10px;display:flex;gap:8px">
+            <button class="btn accent" onclick="App.applyRelayJSON()">✨ 一键合并 AI 结果进当前题库</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="App.closeModal('modalAI')">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 3：AI 接口配置（BYOK） -->
+  <div class="modal-backdrop" id="modalAICfg">
+    <div class="modal" style="max-width:560px">
+      <div class="modal-head">
+        <h3>🤖 AI 接口配置（自带 API Key · 仅存本机）</h3>
+        <button class="modal-close" onclick="App.closeModal('modalAICfg')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>快捷模型预设</label>
+          <select id="cfgPreset" onchange="App.onPresetChange(this.value)"></select>
+          <div id="cfgPresetHint" style="font-size:0.79rem;color:var(--muted);margin-top:2px"></div>
+        </div>
+        <div class="field">
+          <label>API Base URL（OpenAI 兼容地址）</label>
+          <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com/v1" />
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label>模型名称（Model）</label>
+            <input type="text" id="cfgModel" placeholder="deepseek-chat" />
+          </div>
+          <div class="field">
+            <label>每批处理题数（推荐 10~15）</label>
+            <input type="number" id="cfgBatchSize" min="5" max="25" value="12" />
+          </div>
+        </div>
+        <div class="field">
+          <label>API Key（仅存在你自己的浏览器本地，绝不上传第三方）</label>
+          <div style="display:flex;gap:6px">
+            <input type="password" id="cfgApiKey" placeholder="sk-..." />
+            <button class="btn sm" type="button" onclick="App.toggleKeyVisible()">👁️</button>
+          </div>
+        </div>
+        <div id="cfgTestResult" style="font-size:0.84rem;display:none"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="App.testAICfg()">🧪 测试连通性</button>
+        <button class="btn primary" onclick="App.saveAICfg()">💾 保存配置</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 移动端底部单手操作栏（仅小屏刷题/闪卡时显示） -->
+  <nav class="mobile-dock" id="mobileDock" style="display:none" aria-label="手机端单手快捷操作栏"></nav>
+
+  <!-- 弹窗 5：可视化修题 / 新增题目编辑器 -->
+  <div class="modal-backdrop" id="modalEditQ">
+    <div class="modal" style="max-width:740px">
+      <div class="modal-head">
+        <h3 id="editQModalTitle">✏️ 编辑题目</h3>
+        <button class="modal-close" onclick="App.closeModal('modalEditQ')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid" style="grid-template-columns:1fr 1.2fr 0.7fr">
+          <div class="field">
+            <label>题型</label>
+            <select id="eqType" onchange="App.onEditTypeChange()">
+              <option value="single">单选题</option>
+              <option value="multi">多选题</option>
+              <option value="judge">判断题</option>
+              <option value="blank">填空题</option>
+              <option value="short">简答题 / 名词解释</option>
+              <option value="case">共用病例单选</option>
+              <option value="b1">B1 配伍题</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>所属章节</label>
+            <input type="text" id="eqChapter" list="eqChapterList" placeholder="例如：第一章 常见症状" />
+            <datalist id="eqChapterList"></datalist>
+          </div>
+          <div class="field">
+            <label>冲刺天数 (Day)</label>
+            <input type="number" id="eqDay" min="1" max="14" value="1" />
+          </div>
+        </div>
+
+        <div class="field" id="eqSharedWrap" style="display:none">
+          <label>共用病例 / 背景材料（可选）</label>
+          <textarea class="text-area" id="eqShared" rows="2" placeholder="共用题干或病例背景..."></textarea>
+        </div>
+
+        <div class="field">
+          <label>题干内容</label>
+          <textarea class="text-area" id="eqStem" rows="3" placeholder="请输入完整题干..."></textarea>
+        </div>
+
+        <!-- 选项编辑区（单选/多选/病例/配伍显示） -->
+        <div class="field" id="eqOptsWrap">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <label>选项列表（自动编号 A–F）</label>
+            <button class="btn sm" type="button" onclick="App.addEditOption()">➕ 添加选项</button>
+          </div>
+          <div id="eqOptsList" class="eq-opts-list"></div>
+        </div>
+
+        <!-- 答案编辑区（按题型智能切换交互） -->
+        <div class="field">
+          <label id="eqAnsLabel">标准答案</label>
+          <div id="eqAnsPicker" class="eq-ans-picker" style="display:none"></div>
+          <textarea class="text-area" id="eqAnsText" rows="2" style="display:none" placeholder="请输入参考答案（填空多空用中文分号；隔开）..."></textarea>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>🎯 一句话题眼（可选）</label>
+            <input type="text" id="eqCue" placeholder="例如：肺结核大咯血 + 最危险" />
+          </div>
+          <div class="field">
+            <label>⚠️ 争议 / 错标提醒（可选）</label>
+            <input type="text" id="eqWarn" placeholder="无争议请留空" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>💡 秒选口诀 / 采分要点（可选）</label>
+          <textarea class="text-area" id="eqTip" rows="2" placeholder="例如：大咯血致死第一位永远是窒息（不是休克）。"></textarea>
+        </div>
+
+        <div class="field">
+          <label>📎 原解析 / 教材出处（可选）</label>
+          <textarea class="text-area" id="eqOrigExp" rows="2" placeholder="补充详细解析..."></textarea>
+        </div>
+      </div>
+      <div class="modal-foot" style="justify-content:space-between">
+        <button class="btn err sm" id="btnDeleteQ" onclick="App.deleteEditingQuestion()">🗑 删除本题</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn" onclick="App.closeModal('modalEditQ')">取消</button>
+          <button class="btn" id="btnSaveAndNextQ" onclick="App.saveEditQuestion(true)">💾 保存并修下一题 →</button>
+          <button class="btn primary" onclick="App.saveEditQuestion(false)">💾 保存修改</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 6：题库总览与批量修题管理器 -->
+  <div class="modal-backdrop" id="modalManageQs">
+    <div class="modal" style="max-width:780px">
+      <div class="modal-head">
+        <h3>📋 题目管理与快速修题</h3>
+        <button class="modal-close" onclick="App.closeModal('modalManageQs')">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="mq-toolbar">
+          <input type="text" class="text-input" id="mqSearch" placeholder="🔍 搜索题号、题干关键词、章节或答案..." oninput="App.renderManageQsList()" style="flex:1;min-width:180px;padding:8px 12px" />
+          <button class="btn sm primary" onclick="App.openEditQuestion(null)">➕ 手动新增一题</button>
+          <button class="btn sm" id="btnPurgeDups" onclick="App.purgeDuplicateQuestions()">🧹 清理重复题</button>
+        </div>
+        <div class="mq-pills" id="mqPills">
+          <button class="pill-toggle on" data-mqf="all" onclick="App.setMqFilter('all')">全部</button>
+          <button class="pill-toggle" data-mqf="noans" onclick="App.setMqFilter('noans')">❗ 缺答案</button>
+          <button class="pill-toggle" data-mqf="nocue" onclick="App.setMqFilter('nocue')">🧩 缺题眼</button>
+          <button class="pill-toggle" data-mqf="warn" onclick="App.setMqFilter('warn')">⚠️ 有争议</button>
+          <button class="pill-toggle" data-mqf="dup" onclick="App.setMqFilter('dup')">♻️ 重复题</button>
+        </div>
+        <div id="mqCountInfo" style="font-size:0.81rem;color:var(--muted)"></div>
+        <div class="mq-list" id="mqList"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" onclick="App.closeModal('modalManageQs')">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗 4：添加到手机桌面（PWA 安装指引） -->
+  <div class="modal-backdrop" id="modalInstall">
+    <div class="modal" style="max-width:480px">
+      <div class="modal-head">
+        <h3>📲 添加到手机桌面（秒变全屏 App）</h3>
+        <button class="modal-close" onclick="App.closeModal('modalInstall')">✕</button>
+      </div>
+      <div class="modal-body" id="installGuideBody"></div>
+      <div class="modal-foot">
+        <button class="btn primary" onclick="App.closeModal('modalInstall')">我知道了</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 图片点击放大灯箱（化学曲线 / 解答步骤图） -->
+  <div class="img-lightbox" id="imgLightbox" onclick="App.closeImgLightbox()">
+    <img id="imgLightboxSrc" alt="放大预览" />
+    <span class="img-lightbox-tip">点击任意处关闭</span>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- 本地离线解析库（零外网依赖） -->
+  <script src="vendor/mammoth.browser.min.js"></script>
+  <script src="vendor/xlsx.full.min.js"></script>
+  <script src="vendor/pdf.min.js"></script>
+
+  <!-- 应用核心模块 -->
+  <script src="js/store.js?v=3.2"></script>
+  <script src="js/parser.js?v=3.2"></script>
+  <script src="js/ai.js?v=3.2"></script>
+  <script src="js/exporter.js?v=3.2"></script>
+  <script src="js/app.js?v=3.2"></script>
+</body>
+</html>
