@@ -2345,16 +2345,21 @@
   }
 
   // ========= PWA 离线安装与桌面引导 =========
+  function isOfflineApkHost() {
+    return location.hostname === "appassets.androidplatform.net";
+  }
+
   function isStandalonePWA() {
     return (
+      isOfflineApkHost() ||
       window.matchMedia("(display-mode: standalone)").matches ||
       window.navigator.standalone === true
     );
   }
 
   function initPWA() {
-    // 1. 注册 Service Worker（仅在 http/https 下注册，避免 file:// 双击报错）
-    if ("serviceWorker" in navigator && /^https?:$/i.test(location.protocol)) {
+    // 1. 注册 Service Worker（本地离线 APK 已零延迟读取本地包，无需 SW；file:// 也跳过）
+    if ("serviceWorker" in navigator && /^https?:$/i.test(location.protocol) && !isOfflineApkHost()) {
       const hadController = !!navigator.serviceWorker.controller;
       navigator.serviceWorker.register("sw.js").then((reg) => {
         reg.addEventListener("updatefound", () => {
@@ -2469,7 +2474,10 @@
   }
 
   function copySiteUrl() {
-    copyText(window.location.origin + window.location.pathname, "✅ 已复制网址！可粘贴到微信置顶或发给同学");
+    const shareUrl = isOfflineApkHost()
+      ? "https://iridescent-sunflower-619188.netlify.app/"
+      : (window.location.origin + window.location.pathname);
+    copyText(shareUrl, "✅ 已复制网页版网址！可粘贴发给苹果/电脑同学使用");
   }
 
   function openImgLightbox(src) {
