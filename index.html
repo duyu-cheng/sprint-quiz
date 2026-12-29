@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>万能期末冲刺刷题站 · 导入即刷 &amp; AI 智能题眼闪卡</title>
-  <meta name="description" content="护眼极简通用大学生刷题站：支持 Word / PDF / Excel / TXT / HTML 万能导题，全题型支持（单选/多选/判断/填空/简答），支持 BYOK 自带 API Key 一键生成题眼/闪卡/N天路线，或零 Key 提示词接力，并可一键导出单文件 HTML 发给同学。" />
+  <title>暖灯 · 护眼刷题与 AI 题眼闪卡</title>
+  <meta name="description" content="暖灯：护眼极简通用大学生刷题 App，支持 Word / PDF / Excel / TXT / HTML 万能导题，4 格 AI 秒懂精讲、同考点变式自测、追问 AI 老师与高频闪卡。" />
   <meta name="theme-color" id="metaThemeColor" content="#F5F0E6" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-  <meta name="apple-mobile-web-app-title" content="冲刺刷题" />
+  <meta name="apple-mobile-web-app-title" content="暖灯" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="icon" type="image/png" href="icons/favicon.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/styles.css?v=4.0" />
+  <link rel="stylesheet" href="css/styles.css?v=4.1" />
 </head>
 <body>
 
@@ -46,22 +46,7 @@
           </button>
         </div>
         <div class="welcome-mascot" aria-hidden="true">
-          <svg width="70" height="70" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="40" cy="42" r="32" fill="var(--primary-soft)"/>
-            <ellipse cx="40" cy="46" rx="22" ry="20" fill="var(--surface)" stroke="var(--primary)" stroke-width="2.3"/>
-            <path d="M22 33 L27 22 L34 29" fill="var(--surface)" stroke="var(--primary)" stroke-width="2.3" stroke-linejoin="round"/>
-            <path d="M58 33 L53 22 L46 29" fill="var(--surface)" stroke="var(--primary)" stroke-width="2.3" stroke-linejoin="round"/>
-            <circle cx="32.5" cy="41" r="4.2" fill="var(--text)"/>
-            <circle cx="47.5" cy="41" r="4.2" fill="var(--text)"/>
-            <circle cx="34" cy="39.5" r="1.5" fill="#FFF"/>
-            <circle cx="49" cy="39.5" r="1.5" fill="#FFF"/>
-            <ellipse cx="26" cy="46" rx="3" ry="1.6" fill="var(--accent)" opacity="0.28"/>
-            <ellipse cx="54" cy="46" rx="3" ry="1.6" fill="var(--accent)" opacity="0.28"/>
-            <path d="M37 46 L40 49.5 L43 46 Z" fill="var(--accent)"/>
-            <rect x="47" y="49" width="19" height="15" rx="3.5" transform="rotate(-10 47 49)" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="2"/>
-            <path d="M52 54 L61 52.5 M53 58 L59 57" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round"/>
-            <path d="M65 18 L66.8 22.2 L71 24 L66.8 25.8 L65 30 L63.2 25.8 L59 24 L63.2 22.2 Z" fill="var(--accent)"/>
-          </svg>
+          <img src="icons/icon-192.png" alt="暖灯" class="welcome-owl-img" />
         </div>
       </section>
 
@@ -172,7 +157,7 @@
         </button>
       </section>
 
-      <div class="me-footer-note">万能期末冲刺刷题站 v4.0 · 题库与刷题进度均保存在本机</div>
+      <div class="me-footer-note">暖灯 v4.1 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
     </main>
 
     <!-- 底部固定 4-Tab 原生导航栏（极简统一线条 SVG 图标） -->
@@ -827,10 +812,10 @@
   <script src="vendor/pdf.min.js"></script>
 
   <!-- 应用核心模块 -->
-  <script src="js/store.js?v=4.0"></script>
-  <script src="js/parser.js?v=4.0"></script>
-  <script src="js/ai.js?v=4.0"></script>
-  <script src="js/exporter.js?v=4.0"></script>
-  <script src="js/app.js?v=4.0"></script>
+  <script src="js/store.js?v=4.1"></script>
+  <script src="js/parser.js?v=4.1"></script>
+  <script src="js/ai.js?v=4.1"></script>
+  <script src="js/exporter.js?v=4.1"></script>
+  <script src="js/app.js?v=4.1"></script>
 </body>
 </html>

@@ -2298,9 +2298,9 @@
     const body = document.getElementById("installGuideBody");
 
     const apkDownloadCard = !isIOS ? `<div class="install-step" style="background:var(--accent-soft);border-color:var(--accent)">
-      <div class="install-step-title" style="color:var(--accent)">🤖 安卓 / 鸿蒙手机最省事：直接装 App（仅 974KB）</div>
-      不用再折腾手机浏览器菜单！直接下载安装包点一下安装，桌面自动生成独立图标、全屏无地址栏，而且以后网站更新 App 会自动同步最新版！
-      <div style="margin-top:8px"><a class="btn sm accent" href="downloads/冲刺刷题-安卓版.apk" download="冲刺刷题-安卓版.apk" style="text-decoration:none">⬇️ 一键下载 冲刺刷题-安卓版.apk</a></div>
+      <div class="install-step-title" style="color:var(--accent)">🕯️ 安卓 / 鸿蒙手机最省事：直接装「暖灯」App（2.5MB）</div>
+      原生支持手机文件管理器导入 Word / PDF / Excel，全屏无地址栏，以后网站升级 App 自动热更新！
+      <div style="margin-top:8px"><a class="btn sm accent" href="downloads/暖灯-安卓版.apk" download="暖灯-安卓版.apk" style="text-decoration:none">⬇️ 一键下载 暖灯-安卓版.apk</a></div>
     </div>` : "";
 
     const quickCopyCard = `${apkDownloadCard}<div class="install-step" style="background:var(--primary-soft);border-color:var(--primary)">

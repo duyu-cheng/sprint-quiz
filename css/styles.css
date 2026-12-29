@@ -2493,6 +2493,14 @@ body.in-pure-quiz .sub-topbar {
   flex-shrink: 0;
   line-height: 0;
 }
+.welcome-owl-img {
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  object-fit: cover;
+  display: block;
+  box-shadow: 0 6px 16px rgba(31, 78, 58, 0.2);
+}
 
 /* 首页「今日学习状态」主卡 */
 .home-hero-card {

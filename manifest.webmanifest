@@ -1,7 +1,7 @@
 {
-  "name": "万能期末冲刺刷题站",
-  "short_name": "冲刺刷题",
-  "description": "护眼极简通用大学生刷题 App：支持 Word/PDF/Excel/TXT 万能导题、全题型冲刺、题眼闪卡、AI 智能解析与离线刷题。",
+  "name": "暖灯 · 护眼刷题",
+  "short_name": "暖灯",
+  "description": "暖灯：护眼极简通用大学生刷题 App，支持 Word/PDF/Excel/TXT 万能导题、4 格 AI 秒懂精讲、题眼闪卡与追问老师。",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
