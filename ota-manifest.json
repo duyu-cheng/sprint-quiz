@@ -1,15 +1,15 @@
 {
-  "webVersion": "4.5",
-  "webVersionCode": 45,
+  "webVersion": "4.6",
+  "webVersionCode": 46,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 32,
   "latestApkVersionName": "3.1.1",
   "apkDownloadUrl": "https://iridescent-sunflower-619188.netlify.app/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "修复国产安卓手机导题/选文件时第一次闪回文件夹页的问题（改用系统原生 ACTION_OPEN_DOCUMENT + singleTop 任务栈 + 防重入锁），一点直达，覆盖安装 100% 保留原有题库。",
+  "changelog": "1. 解析引擎重磅升级：完整支持「无题号题目」（前瞻识别题干+A选项），不再漏题。\n2. 精准提取答案字母：自动剥离括号内专业缩写如 E (CD28) / B (CD3) / A (BCR)，彻底杜绝单选变假多选。\n3. 智能识别 Word 无“第X章”前缀的纯章名与答案后注释行。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "4acda3414507f7d7b64067f57238508f9410ce5a366909624fb416492f75af99",
+      "sha256": "74b5ec4e32deb4896a8b6b920488b1cd71063dcef040bfbba88abb6b3bd21c6a",
       "size": 50005
     },
     {
@@ -24,13 +24,13 @@
     },
     {
       "path": "js/store.js",
-      "sha256": "72590ef1aff2bf20c32b75e7f16aa62b898949509c78e8278b838ccc61e59264",
+      "sha256": "916a06d2d31d952bbca40f847782eaac1126e57b37b5822bc2b78ff2e481f147",
       "size": 24769
     },
     {
       "path": "js/parser.js",
-      "sha256": "2b51cf53ac6f15210b2a4ce0eece553f96d9eab1d5f08cd0262ab7d8aab6bcc0",
-      "size": 44586
+      "sha256": "5309e5fd70a759732a4c0c17158b4abdca159477bf87d8398d5a7cf8261a6b95",
+      "size": 50940
     },
     {
       "path": "js/ai.js",
@@ -44,7 +44,7 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "744038da43cf88d43c6b11bbd04962d58ebbba47810d0c2571a51722f105788f",
+      "sha256": "9fd9479660ee21e92eb0cdd2c589924c8d7379cde284e38725e9c16885299d4c",
       "size": 168404
     },
     {

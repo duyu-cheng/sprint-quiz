@@ -101,9 +101,32 @@
   }
 
   function normalizeChoiceAns(raw) {
-    const letters = String(raw || "").toUpperCase().match(/[A-F]/g);
-    if (!letters) return "";
-    return [...new Set(letters)].sort().join("");
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    // 1. 纯括号包裹的答案，如 "(E)" / "【ABC】"
+    const wrappedM = s.match(/^[（(\[【]\s*([A-F](?:[\s,，、;；]*[A-F])*)\s*[）)\]】]/i);
+    if (wrappedM) {
+      const letters = wrappedM[1].toUpperCase().match(/[A-F]/g);
+      if (letters) return [...new Set(letters)].sort().join("");
+    }
+    // 2. 先剥离括号内补充说明（如 "E (CD28)" / "B (CD3)" / "A (BCR)" / "A (CD4/CD8)"），防止把专业缩写误当成多选字母
+    const noParen = s.replace(/[（(\[【][^）)\]】]*[）)\]】]/g, " ").trim();
+    // 3. 优先提取行首选项字母串（如 "E" / "ABDE" / "A、B、C" / "C:选项正文"）
+    const leadM = noParen.match(/^([A-F](?:[\s,，、;；]*[A-F])*)(?=$|[\s:：\.、，,;；\-\u4e00-\u9fa5])/i);
+    if (leadM) {
+      const letters = leadM[1].toUpperCase().match(/[A-F]/g);
+      if (letters) return [...new Set(letters)].sort().join("");
+    }
+    // 4. 兜底：仅抓取独立出现的选项字母块（绝不从 CD28 / BCR / HBV / IgA 等英文词中误扣字母）
+    const isolated = noParen.match(/(?:^|[^A-Za-z0-9])([A-F]{1,6})(?=$|[^A-Za-z0-9])/gi);
+    if (isolated) {
+      const picked = isolated
+        .map((tok) => tok.replace(/[^A-Fa-f]/g, "").toUpperCase())
+        .filter(Boolean)
+        .join("");
+      if (picked) return [...new Set(picked.split(""))].sort().join("");
+    }
+    return "";
   }
 
   function finalizeQuestion(q, idx) {
@@ -386,14 +409,73 @@
     // 题眼/秒选行（如果导入的是已经带题眼的文本）
     const cueLineRe = /^(?:🎯\s*)?(?:【?\s*题眼\s*】?)\s*[:：]\s*(.+)$/;
     const tipLineRe = /^(?:💡\s*)?(?:【?\s*(?:秒选|口诀|速记)\s*】?)\s*[:：]\s*(.+)$/;
+    // 答案后的括号注释行（如 "（注：该题各选项后半部分在视频中被截断...）"）
+    const noteLineRe = /^[（(\[【]?\s*(?:注|说明|提示|备注)\s*[:：]/;
+
+    const headingSet = opts.headingSet instanceof Set ? opts.headingSet : new Set();
+
+    function stripBullet(s) {
+      return String(s || "").replace(/^[•·●○▪▫■□\-\*]+\s*/, "");
+    }
+
+    function isOptionALine(s) {
+      return /^A[\.、\)\）]\s*\S/.test(stripBullet(s));
+    }
+
+    function isAnyOptionLine(s) {
+      return /^[A-F][\.、\)\）]\s*\S/.test(stripBullet(s));
+    }
+
+    function looksLikeChapterHeading(s) {
+      const t = String(s || "").trim();
+      if (t.length < 2 || t.length > 24) return false;
+      if (/[？?。；;!！:：,，]/.test(t)) return false;
+      if (/_{2,}|[（(]\s*[）)]|【\s*】/.test(t)) return false;
+      if (/(?:是|有|为|指|包括|称为|属于|除外|有关|无关|下列|关于|哪项|哪种|哪些|叙述|描述|特点|区别|作用|原因|功能|错误|正确)$/.test(t)) return false;
+      if (/^(?:下列|关于|有关|哪项|哪种|哪些|下述|以下|属于|不属于|下列哪)/.test(t)) return false;
+      if (isAnyOptionLine(t) || noteLineRe.test(t) || ansLineRe.test(t) || ansLineLooseRe.test(t)) return false;
+      return true;
+    }
+
+    function startNewQuestion(origNum, restText) {
+      pushCurrent();
+      let qType = currentTypeHint;
+      let qTypeLabel = currentTypeLabel;
+      let cleanRest = String(restText || "").trim();
+      const tagM = cleanRest.match(/^[【\[\(（](单选|多选|判断|填空|简答|名词解释|论述|不定项|A1|A2|A3|A4|B1)题?[】\]\)）]\s*(.*)$/);
+      if (tagM) {
+        qType = detectTypeFromLabel(tagM[1]);
+        qTypeLabel = tagM[1].endsWith("题") || tagM[1] === "名词解释" ? tagM[1] : tagM[1] + "题";
+        cleanRest = tagM[2];
+      }
+      cur = {
+        origNum: origNum || 0,
+        set: opts.setName || "导入题库",
+        type: qType,
+        typeLabel: qTypeLabel,
+        chapter: currentChapter,
+        shared: currentShared,
+        b1: "",
+        stem: cleanRest,
+        opts: [],
+        ans: "",
+        origExp: "",
+        cue: "",
+        tip: "",
+        warn: ""
+      };
+      readingField = "stem";
+    }
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
+      const nextLine = lines[i + 1] || "";
+      const next2Line = lines[i + 2] || "";
 
       // 0. 忽略页眉页脚噪音行
       if (pageNoiseRe.test(line)) continue;
 
-      // 1. 章节标题
+      // 1. 显式章节标题
       if (chapterRe.test(line) && line.length <= 45) {
         pushCurrent();
         currentChapter = line.replace(/^#+\s*/, "").trim();
@@ -420,18 +502,24 @@
         continue;
       }
 
-      // 4. 显式答案行（兼容学习通 "正确答案:ABC:选项文字;" 及同行 "答案：C 解析：..."）
+      // 4. 显式答案行（兼容学习通 "正确答案:ABC:选项文字;" / "答案：E (CD28)" / 同行 "答案：C 解析：..."）
       const aMatch = line.match(ansLineRe) || line.match(ansLineLooseRe);
       if (aMatch && cur) {
         const val = aMatch[1].trim();
         const inlineExpSplit = val.split(/\s*(?:【?\s*(?:答案解析|解析|详解)\s*】?)\s*[:：]\s*/);
         let rawAns = inlineExpSplit[0].trim();
-        // 学习通格式 "C:是科学的世界观;" 或 "ABC:选项1; 选项2;" -> 只提取前导纯选项字母，避免选项正文里偶发字母干扰
+        // 学习通格式 "C:是科学的世界观;" 或 "ABC:选项1; 选项2;" -> 只提取前导纯选项字母
         const cxChoiceM = rawAns.match(/^([A-F]{1,6})\s*[:：]/i);
         if (cxChoiceM && cur.opts.length >= 2) {
           rawAns = cxChoiceM[1].toUpperCase();
         }
-        cur.ans = rawAns;
+        // 容错：若当前题已有答案且紧跟着又出现一条独立“答案：X”行（原文档漏放上一题答案并堆叠到下一题后）
+        if (cur.ans && cur.opts.length >= 2 && questions.length > 0 && !questions[questions.length - 1].ans) {
+          questions[questions.length - 1].ans = rawAns;
+          questions[questions.length - 1].warn = questions[questions.length - 1].warn || "原文档相邻两题答案行合并排在一起，已自动回填，刷题时建议核对。";
+        } else {
+          cur.ans = rawAns;
+        }
         if (inlineExpSplit[1]) {
           cur.origExp = (cur.origExp ? cur.origExp + "\n" : "") + inlineExpSplit[1].trim();
           readingField = "exp";
@@ -441,11 +529,16 @@
         continue;
       }
 
-      // 5. 显式解析行
+      // 5. 显式解析行 & 答案后的“（注：...）”备注行
       const eMatch = line.match(expLineRe);
       if (eMatch && cur) {
         const expVal = eMatch[1].trim();
         if (expVal) cur.origExp = (cur.origExp ? cur.origExp + "\n" : "") + expVal;
+        readingField = "exp";
+        continue;
+      }
+      if (cur && readingField === "ans" && noteLineRe.test(line)) {
+        cur.origExp = (cur.origExp ? cur.origExp + "\n" : "") + line;
         readingField = "exp";
         continue;
       }
@@ -463,7 +556,7 @@
       }
 
       // 7. 选项行（兼容学习通/Word 列表圆点前缀 "• A. xxx" / "● B. xxx"）
-      const lineNoBullet = line.replace(/^[•·●○▪▫■□\-\*]+\s*/, "");
+      const lineNoBullet = stripBullet(line);
       if (cur && /^[A-F][\.、\)\）]\s*\S/.test(lineNoBullet)) {
         const splitOpts = splitInlineOptions(lineNoBullet);
         if (splitOpts && splitOpts.length) {
@@ -481,7 +574,7 @@
         }
       }
 
-      // 8. 新题目开头（含容错：PDF 漏点如 "146 苯与水分子..." 或数字间多空格如 "6 3. 环境..."）
+      // 8. 新题目开头（有题号，含 PDF 空格/漏点容错）
       let qMatch = line.match(qStartRe);
       if (!qMatch) {
         // 容错1：数字中间被 PDF 拆出空格，如 "6 3. 环境..."
@@ -512,35 +605,56 @@
           (cur.origNum && cur.origNum > qNum);
 
         if (!isAnswerSubPoint) {
-          pushCurrent();
-          // 检测题干前缀自带的 (单选题) / [多选] / 【判断题】 标签
-          let qType = currentTypeHint;
-          let qTypeLabel = currentTypeLabel;
-          let cleanRest = rest;
-          const tagM = rest.match(/^[【\[\(（](单选|多选|判断|填空|简答|名词解释|论述|不定项|A1|A2|A3|A4|B1)题?[】\]\)）]\s*(.*)$/);
-          if (tagM) {
-            qType = detectTypeFromLabel(tagM[1]);
-            qTypeLabel = tagM[1].endsWith("题") || tagM[1] === "名词解释" ? tagM[1] : tagM[1] + "题";
-            cleanRest = tagM[2];
-          }
-          cur = {
-            origNum: qNum,
-            set: opts.setName || "导入题库",
-            type: qType,
-            typeLabel: qTypeLabel,
-            chapter: currentChapter,
-            shared: currentShared,
-            b1: "",
-            stem: cleanRest,
-            opts: [],
-            ans: "",
-            origExp: "",
-            cue: "",
-            tip: "",
-            warn: ""
-          };
-          readingField = "stem";
+          startNewQuestion(qNum, rest);
           continue;
+        }
+      }
+
+      // 8.5 隐式章节标题识别（如 Word 中不带“第X章”的 "抗原" / "抗体" / "适应性免疫" / "超敏反应"）
+      const atBoundary = !cur || readingField === "ans" || readingField === "exp";
+      if (atBoundary && !isOptionALine(nextLine)) {
+        const isStyledHeading = headingSet.has(line) && line.length <= 30;
+        const isPlainChapter = looksLikeChapterHeading(line);
+        const nextQM = nextLine.match(qStartRe);
+        const nextQNum = nextQM ? parseInt(nextQM[1] || nextQM[2] || nextQM[3], 10) : 0;
+        const prevWasSubjective = !!(cur && cur.opts.length === 0);
+        const nextStartsQuestion =
+          (nextQM && (!prevWasSubjective || nextQNum === 1 || isStyledHeading)) ||
+          sectionTypeRe.test(nextLine) ||
+          (nextLine && !isAnyOptionLine(nextLine) && !ansLineRe.test(nextLine) && isOptionALine(next2Line));
+        if ((isStyledHeading || isPlainChapter) && nextStartsQuestion) {
+          pushCurrent();
+          currentChapter = line.replace(/^#+\s*/, "").trim();
+          currentShared = "";
+          continue;
+        }
+      }
+
+      // 8.6 无题号题目识别（兼容学习通/教师整理文档中直接“题干 + A. 选项”而无数字编号的题目）
+      const canStartUnnumbered = atBoundary || (cur && cur.opts.length >= 2);
+      if (canStartUnnumbered && !noteLineRe.test(line) && !isAnyOptionLine(line)) {
+        // 情况 1：下一行直接是选项 A.（最常见，如 "免疫的现代概念是\nA.机体..." 或 漏答案后的下一道无题号题）
+        if (isOptionALine(nextLine)) {
+          startNewQuestion(0, line);
+          continue;
+        }
+        // 情况 2：跨 2 行的无题号长题干（当前处于边界，且下下行为选项 A.）
+        if (atBoundary && nextLine && !isAnyOptionLine(nextLine) && !ansLineRe.test(nextLine) && !qStartRe.test(nextLine) && isOptionALine(next2Line)) {
+          startNewQuestion(0, line);
+          continue;
+        }
+        // 情况 3：单行内“无题号题干 + A. B. C.”同行排布
+        if (atBoundary && /\s+A[\.、\)\）]\s*\S/.test(line)) {
+          const inlineUnnum = line.match(/^(.+?)\s+(A[\.、\)\）]\s*.+)$/);
+          if (inlineUnnum) {
+            startNewQuestion(0, inlineUnnum[1].trim());
+            const splitOpts = splitInlineOptions(inlineUnnum[2]);
+            if (splitOpts) {
+              splitOpts.forEach((so) => cur.opts.push(`${so.letter}. ${so.text}`));
+              readingField = "opts";
+            }
+            continue;
+          }
         }
       }
 
@@ -841,7 +955,7 @@
       return buildParseResult(allQuestions, [], [], rawPreview.join("\n\n"), opts);
     }
 
-    // 4. Word (.docx) 文件（支持段落 + Word表格双模式自动择优）
+    // 4. Word (.docx) 文件（支持段落 + Word表格双模式自动择优 + 标题样式章名提取）
     if (ext === "docx") {
       await ensureVendorLib("mammoth");
       const buf = await file.arrayBuffer();
@@ -850,12 +964,19 @@
         global.mammoth.convertToHtml({ arrayBuffer: buf })
       ]);
       const rawText = normalizeFullWidth(rawRes.value || "");
-      const textParsed = parsePlainText(rawText, opts);
 
-      // 同时检测 Word 表格里是否有结构化题库
+      // 提取 Word 标题标签 (h1/h2/h3) 作为辅助章节名线索（排除封面总标题）
+      const headingSet = new Set();
       let tableQuestions = [];
-      if (htmlRes.value && /<table/i.test(htmlRes.value)) {
+      if (htmlRes.value) {
         const doc = new DOMParser().parseFromString(htmlRes.value, "text/html");
+        doc.querySelectorAll("h1,h2,h3").forEach((h) => {
+          const txt = cleanStr(normalizeFullWidth(h.textContent || ""));
+          if (txt.length >= 2 && txt.length <= 28 && !/(?:题库|复习整理|习题集|期末冲刺)$/.test(txt)) {
+            headingSet.add(txt);
+          }
+        });
+        // 同时检测 Word 表格里是否有结构化题库
         doc.querySelectorAll("table").forEach((tbl) => {
           const rows = [];
           tbl.querySelectorAll("tr").forEach((tr) => {
@@ -869,6 +990,7 @@
         });
       }
 
+      const textParsed = parsePlainText(rawText, Object.assign({}, opts, { headingSet }));
       const bestQs = tableQuestions.length > textParsed.questions.length ? tableQuestions : textParsed.questions;
       return buildParseResult(bestQs, [], [], rawText, opts);
     }

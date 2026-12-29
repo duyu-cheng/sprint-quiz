@@ -9,8 +9,8 @@
   const AI = global.AppAI;
   const Exporter = global.AppExporter;
 
-  const APP_WEB_VERSION = "4.5";
-  const APP_WEB_VERSION_CODE = 45;
+  const APP_WEB_VERSION = "4.6";
+  const APP_WEB_VERSION_CODE = 46;
   const REMOTE_OTA_MANIFESTS = [
     "https://iridescent-sunflower-619188.netlify.app/ota-manifest.json",
     "https://duyu-cheng.github.io/sprint-quiz/ota-manifest.json"
