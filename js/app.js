@@ -548,6 +548,11 @@
     setTheme(prefs.theme || "warm");
     const stSel = document.getElementById("meStyleSel");
     if (stSel) stSel.value = prefs.tutorStyle || "killer";
+    const pfBtn = document.getElementById("mePrefetchBtn");
+    if (pfBtn) {
+      pfBtn.textContent = prefs.autoPrefetch ? "已开启" : "已关闭";
+      pfBtn.classList.toggle("primary", !!prefs.autoPrefetch);
+    }
     const catalog = await ensurePublicCatalog();
     const ownedIds = new Set((await Store.listBanks()).map((b) => b.id));
     const unclaimedCnt = (catalog.banks || []).filter((x) => !ownedIds.has(x.id)).length;
@@ -909,9 +914,50 @@
     const r = document.getElementById("shRecite");
     const s = document.getElementById("shShuffle");
     const d = document.getElementById("shDedup");
+    const pf = document.getElementById("shPrefetch");
     if (r) r.classList.toggle("active", reciteMode);
     if (s) s.classList.toggle("active", shuffleMode);
     if (d) d.classList.toggle("active", dedupMode);
+    if (pf) pf.classList.toggle("active", !!prefs.autoPrefetch);
+  }
+
+  let prefetchInFlight = new Set();
+  function toggleAutoPrefetch() {
+    if (!prefs.autoPrefetch && !hasAIConfigured()) {
+      toast("请先在「我的 → AI 接口配置」填入千问 / DeepSeek Key", 2600);
+      openAICfgModal();
+      return;
+    }
+    prefs.autoPrefetch = !prefs.autoPrefetch;
+    Store.savePrefs(prefs);
+    syncQuizSheetState();
+    const pfBtn = document.getElementById("mePrefetchBtn");
+    if (pfBtn) {
+      pfBtn.textContent = prefs.autoPrefetch ? "已开启" : "已关闭";
+      pfBtn.classList.toggle("primary", !!prefs.autoPrefetch);
+    }
+    toast(prefs.autoPrefetch ? "⚡ 已开启后台自动预讲下 2 题！" : "已关闭后台预讲");
+    if (prefs.autoPrefetch) prefetchUpcomingQuestions();
+  }
+
+  function prefetchUpcomingQuestions() {
+    if (!prefs.autoPrefetch || !hasAIConfigured() || !currentBank || !filtered.length) return;
+    const cfg = Store.getAIConfig();
+    const style = prefs.tutorStyle || "killer";
+    const bankName = currentBank.name;
+    [curIdx + 1, curIdx + 2].forEach((idx) => {
+      if (idx < 0 || idx >= filtered.length) return;
+      const q = filtered[idx];
+      if (!q || q.aiKiller || killerDraftMap[q.id] || prefetchInFlight.has(q.id)) return;
+      prefetchInFlight.add(q.id);
+      AI.explainQuestionKiller(q, bankName, cfg, { userChoice: "", style })
+        .then((res) => {
+          killerDraftMap[q.id] = res;
+          if (filtered[curIdx] && filtered[curIdx].id === q.id) renderQuiz();
+        })
+        .catch(() => {})
+        .finally(() => { prefetchInFlight.delete(q.id); });
+    });
   }
 
   function toggleCurrentStar() {
@@ -1334,6 +1380,7 @@
       ${expHtml}
       ${jumpHtml}
     </div>`;
+    if (prefs.autoPrefetch) prefetchUpcomingQuestions();
   }
 
   function renderAiGradeBox(r) {
@@ -2776,15 +2823,12 @@
     const inp = document.getElementById("fileInput");
     if (!file) return;
     const ext = (file.name.split(".").pop() || "").toLowerCase();
-    const allowed = new Set(["docx", "xlsx", "xls", "csv", "pdf", "txt", "md", "json", "html", "htm"]);
+    const allowed = new Set(["doc", "docx", "xlsx", "xls", "csv", "pdf", "txt", "md", "json", "html", "htm"]);
     const area = document.getElementById("importPreviewArea");
     area.style.display = "";
     if (!allowed.has(ext)) {
       pendingParse = null;
-      const docHint = ext === "doc"
-        ? "旧版 .doc 暂不支持直接解析，请用 WPS / Word 另存为 <strong>.docx</strong>，或复制全文切到「粘贴文本」导入。"
-        : `暂不支持 .${esc(ext)} 格式，请选择 Word(.docx) / PDF / Excel / TXT / JSON / HTML 文件。`;
-      area.innerHTML = `<div class="warn-banner">⚠️ ${docHint}</div>`;
+      area.innerHTML = `<div class="warn-banner">⚠️ 暂不支持 .${esc(ext)} 格式，请选择 Word(.doc/.docx) / PDF / Excel / TXT / JSON / HTML 文件，或切到「粘贴文本」导入。<div style="margin-top:8px"><button class="btn sm" onclick="App.switchImportMode('paste')">📋 切到粘贴文本</button></div></div>`;
       document.getElementById("btnSaveImport").style.display = "none";
       document.getElementById("btnSaveAndAI").style.display = "none";
       if (inp) inp.value = "";
@@ -2803,7 +2847,7 @@
       renderImportPreview(file.name, res);
     } catch (e) {
       pendingParse = null;
-      area.innerHTML = `<div class="warn-banner">❌ 解析失败：${esc(e.message)}</div>`;
+      area.innerHTML = `<div class="warn-banner">❌ 解析失败：${esc(e.message)}<div style="margin-top:8px"><button class="btn sm" onclick="App.switchImportMode('paste')">📋 切到粘贴文本导入</button></div></div>`;
       document.getElementById("btnSaveImport").style.display = "none";
       document.getElementById("btnSaveAndAI").style.display = "none";
     } finally {
@@ -3017,9 +3061,22 @@ D. 芽孢
     const stats = Parser.summarizeQuestions(currentBank.questions || []);
     const missing = stats.total - stats.withCue;
 
+    const estBatches = Math.max(1, Math.ceil(missing / 12));
+    const estSec = Math.max(8, Math.ceil(estBatches / 4) * 8);
     document.getElementById("byokStatusBanner").innerHTML = ready
-      ? `✅ 当前已连接模型：<strong>${esc(cfg.model)}</strong> · 本库共 <strong>${stats.total}</strong> 题（其中 <strong>${missing}</strong> 题缺少题眼解析）。估算耗时约 ${Math.max(1, Math.ceil(missing / 12))} 批请求。`
-      : `⚠️ 你还未填写 API Key。<button class="btn sm primary" style="margin-left:6px" onclick="App.openAICfgModal()">去填 Key（DeepSeek/智谱等）</button> 或者直接切换到右侧<strong>「📋 零 Key 免费提示词接力」</strong>免费使用！`;
+      ? `✅ 当前主模型：<strong>${esc(cfg.model)}</strong> · 已补全 <strong>${stats.withCue} / ${stats.total}</strong> 题，还剩 <strong>${missing}</strong> 题待加工（4 路并发约 <strong>${estSec} 秒</strong>，断点自动续跑）。`
+      : `⚠️ 你还未填写 API Key。<button class="btn sm primary" style="margin-left:6px" onclick="App.openAICfgModal()">去填 Key（千问/DeepSeek）</button> 或者切到右侧<strong>「📋 零 Key 提示词接力」</strong>免费使用！`;
+
+    // 双模型分流默认推荐（千问用户自动预填 qwen-flash）
+    const bmChk = document.getElementById("chkFastBatchModel");
+    const bmInp = document.getElementById("aiBatchModelInp");
+    const isQwen = /qianwen|dashscope/i.test(cfg.baseUrl || "") || /^qwen/i.test(cfg.model || "");
+    if (bmInp && !bmInp.value) {
+      bmInp.value = isQwen ? "qwen-flash" : (cfg.model || "deepseek-chat");
+    }
+    if (bmChk && isQwen && /plus/i.test(cfg.model || "") && missing >= 40) {
+      bmChk.checked = true;
+    }
 
     const daysSel = document.getElementById("aiPlanDays");
     const dStr = String(currentBank.targetDays || 7);
@@ -3051,7 +3108,7 @@ D. 芽孢
     document.getElementById("aiModeRelay").style.display = mode === "relay" ? "" : "none";
   }
 
-  async function startBatchEnhance() {
+  async function runEnhanceFlow(fastOnly) {
     if (!currentBank) return;
     const cfg = Store.getAIConfig();
     if (!cfg.apiKey && cfg.preset !== "ollama") {
@@ -3060,32 +3117,41 @@ D. 芽孢
       return;
     }
 
+    const useFastModel = document.getElementById("chkFastBatchModel")?.checked;
+    const fastModelName = (document.getElementById("aiBatchModelInp")?.value || "").trim();
+
     const opts = {
-      enrichQuestions: document.getElementById("chkEnrichQ").checked,
+      enrichQuestions: fastOnly ? false : document.getElementById("chkEnrichQ").checked,
       onlyMissing: document.getElementById("chkOnlyMissing").checked,
-      generateCards: document.getElementById("chkGenCards").checked,
+      generateCards: fastOnly ? true : document.getElementById("chkGenCards").checked,
       cardCount: parseInt(document.getElementById("aiCardCount").value, 10) || 25,
-      generatePlan: document.getElementById("chkGenPlan").checked,
-      targetDays: parseInt(document.getElementById("aiPlanDays").value, 10) || 7
+      generatePlan: fastOnly ? true : document.getElementById("chkGenPlan").checked,
+      targetDays: parseInt(document.getElementById("aiPlanDays").value, 10) || 7,
+      concurrency: 4,
+      batchModel: (useFastModel && fastModelName) ? fastModelName : ""
     };
 
     aiAbortController = new AbortController();
     document.getElementById("btnStartAI").style.display = "none";
+    const fastBtn = document.getElementById("btnFastAI");
+    if (fastBtn) fastBtn.style.display = "none";
     document.getElementById("btnStopAI").style.display = "";
     const pBox = document.getElementById("aiProgressBox");
     pBox.style.display = "";
-    document.getElementById("aiProgressText").textContent = "正在启动 AI 加工流水线...";
-    document.getElementById("aiProgressBar").style.width = "5%";
-    document.getElementById("aiProgressPct").textContent = "5%";
+    document.getElementById("aiProgressText").textContent = fastOnly
+      ? "⚡ 正在 10 秒极速生成闪卡与冲刺路线..."
+      : "🚀 正在启动 4 路并发防崩加工流水线...";
+    document.getElementById("aiProgressBar").style.width = "6%";
+    document.getElementById("aiProgressPct").textContent = "6%";
 
     try {
-      await AI.enhanceBankWithAI(
+      const { summary } = await AI.enhanceBankWithAI(
         currentBank,
         cfg,
         opts,
         (p) => {
           document.getElementById("aiProgressText").textContent = p.message;
-          const pct = Math.max(5, Math.min(100, p.pct || 0));
+          const pct = Math.max(6, Math.min(100, p.pct || 0));
           document.getElementById("aiProgressBar").style.width = pct + "%";
           document.getElementById("aiProgressPct").textContent = pct + "%";
         },
@@ -3096,20 +3162,37 @@ D. 芽孢
         aiAbortController.signal
       );
       await Store.saveBank(currentBank);
+      rebuildTipFreqMap();
       initFilters();
       updateBankToolbar();
       applyFilter();
-      toast("🎉 AI 满血加工全部完成！题眼、闪卡与冲刺路线已就绪！");
+      if (fastOnly) {
+        toast(`⚡ 极速建站完成！已生成 ${summary.cardsCount} 张闪卡 + ${summary.planDays} 天路线，马上开刷！`, 3400);
+      } else if (summary.failedQs > 0) {
+        toast(`✅ 已补全 ${summary.updatedQs} 题（${summary.failedQs} 题异常已跳过，可随时点重新加工补齐）`, 3800);
+      } else {
+        toast(`🎉 满血加工完成！已补全 ${summary.updatedQs} 题 + 闪卡与冲刺路线！`, 3400);
+      }
     } catch (e) {
       toast("⚠️ " + e.message, 3800);
+      rebuildTipFreqMap();
       initFilters();
       updateBankToolbar();
       applyFilter();
     } finally {
       aiAbortController = null;
       document.getElementById("btnStartAI").style.display = "";
+      if (fastBtn) fastBtn.style.display = "";
       document.getElementById("btnStopAI").style.display = "none";
     }
+  }
+
+  async function startFastEnhance() {
+    await runEnhanceFlow(true);
+  }
+
+  async function startBatchEnhance() {
+    await runEnhanceFlow(false);
   }
 
   function stopBatchEnhance() {
@@ -3308,7 +3391,7 @@ D. 芽孢
     exportCurrentHTML, exportCurrentJSON,
     openImportModal, closeModal, switchImportMode, handleFileSelect, handlePasteParse, fillSamplePaste,
     runAIExtractFromPending, copyExtractRelayFromPending, confirmImport, toggleMobileDrawer,
-    openEnhanceModal, switchAIMode, startBatchEnhance, stopBatchEnhance, copyRelayPrompt, applyRelayJSON,
+    openEnhanceModal, switchAIMode, startFastEnhance, startBatchEnhance, stopBatchEnhance, copyRelayPrompt, applyRelayJSON, toggleAutoPrefetch,
     openAICfgModal, onPresetChange, toggleKeyVisible, saveAICfg, testAICfg,
     triggerPWAInstall, dismissPWABanner, copySiteUrl, openImgLightbox, closeImgLightbox, restoreOfficialBanks,
     openEditQuestion, onEditTypeChange, updateEditOption, addEditOption, removeEditOption,

@@ -4,18 +4,18 @@
  * - 核心 HTML / CSS / JS 采用 Network-First（联网永远秒同步最新迭代，断网无缝走离线缓存）
  * - 大体积离线解析库 vendor/* 与图标采用 Cache-First（加载飞快、零重复耗流量）
  */
-const CACHE_NAME = "nuan-deng-v4.1";
+const CACHE_NAME = "nuan-deng-v4.2";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./css/styles.css?v=4.1",
-  "./js/store.js?v=4.1",
-  "./js/parser.js?v=4.1",
-  "./js/ai.js?v=4.1",
-  "./js/exporter.js?v=4.1",
-  "./js/app.js?v=4.1",
+  "./css/styles.css?v=4.2",
+  "./js/store.js?v=4.2",
+  "./js/parser.js?v=4.2",
+  "./js/ai.js?v=4.2",
+  "./js/exporter.js?v=4.2",
+  "./js/app.js?v=4.2",
   "./icons/favicon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

@@ -326,18 +326,18 @@
       readingField = "stem";
     }
 
-    // 过滤 PDF 页眉页脚噪音行（如 "xxx 第 6 页 共 39 页" / "- 12 -"）
-    const pageNoiseRe = /^(?:.{0,30}第\s*\d+\s*页\s*(?:[\/／]\s*)?(?:共\s*\d+\s*页)?|[-—–]\s*\d+\s*[-—–]|Page\s*\d+(?:\s*of\s*\d+)?)$/i;
-    // 章节标题模式
-    const chapterRe = /^(?:第[一二三四五六七八九十百\d]+[章节篇单元讲部分]|Chapter\s*\d+|模块[一二三四五六七八九十\d]+|专题[一二三四五六七八九十\d]+)\s*[:：、.\s]*(.*)$/i;
+    // 过滤 PDF 页眉页脚与学习通/超星导出噪音行（如 "第 6 页" / "3.4分" / "AI讲解"）
+    const pageNoiseRe = /^(?:.{0,30}第\s*\d+\s*页\s*(?:[\/／]\s*)?(?:共\s*\d+\s*页)?|[-—–]\s*\d+\s*[-—–]|Page\s*\d+(?:\s*of\s*\d+)?|\d+(?:\.\d+)?\s*分|AI\s*(?:讲解|解析|答疑))$/i;
+    // 章节标题模式（兼容 "导论练习题" / "绪论" / "第一章练习题" 等）
+    const chapterRe = /^(?:第[一二三四五六七八九十百\d]+[章节篇单元讲部分]|Chapter\s*\d+|模块[一二三四五六七八九十\d]+|专题[一二三四五六七八九十\d]+|(?:导论|绪论|总论|前言)\s*(?:练习题|习题|试题|测试)?)\s*[:：、.\s]*(.*)$/i;
     // 大题型标题模式，如 "一、单项选择题" / "（二）多选题" / "【判断题】"
     const sectionTypeRe = /^(?:[一二三四五六七八九十]+[、.．\s]|[(（][一二三四五六七八九十\d]+[)）]\s*|【)?\s*(单项选择|单选题|多项选择|多选题|不定项选择|判断题|是非题|填空题|简答题|名词解释|论述题|问答题|病例分析题?|计算题|A1型题|A2型题|A3\/?A4型题|B1型题)(?:】|\s*[\(（].*[\)）]|\s*$)/i;
     // 共用题干提示
     const sharedHintRe = /^(?:[(（]?\s*\d+\s*[-~～至]\s*\d+\s*题\s*共用(?:题干|病例|备选答案)[)）]?|共用(?:题干|病例)[:：]?)(.*)$/;
     // 题号开头：1. / 1、 / (1) / （1） / 【1】 / 第1题 / 甚至允许 "6 3." 轻微空格错位或仅题号换行
     const qStartRe = /^(?:第\s*(\d{1,4})\s*题[\.、:：\s]*|[(（【](\d{1,4})[)）】][\.、\s]*|(\d{1,4})\s*[\.、\)）]\s*)(.*)$/;
-    // 答案行（含理科计算题 "解：" / "解答："）
-    const ansLineRe = /^(?:【?\s*(?:参考答案|标准答案|正确答案|答案|答|解|解答|Answer)\s*】?)\s*[:：]\s*(.*)$/i;
+    // 答案行（兼容学习通多选 "我的答案:ABD:xx; yy;正确答案:ABD:xx; yy;" / ";正确答案:C:...;" / 理科 "解："）
+    const ansLineRe = /^(?:[;；:：、\s]*)(?:我的答案\s*[:：].*?)?(?:【?\s*(?:参考答案|标准答案|正确答案|答案|答|解|解答|Answer)\s*】?)\s*[:：]\s*(.*)$/i;
     const ansLineLooseRe = /^(?:【\s*(?:参考答案|标准答案|正确答案|答案)\s*】)\s*(.*)$/i;
     // 解析行
     const expLineRe = /^(?:【?\s*(?:答案解析|试题解析|名师解析|解析|详解|分析|Explanation)\s*】?)\s*[:：]?\s*(.*)$/i;
@@ -378,13 +378,18 @@
         continue;
       }
 
-      // 4. 显式答案行
+      // 4. 显式答案行（兼容学习通 "正确答案:ABC:选项文字;" 及同行 "答案：C 解析：..."）
       const aMatch = line.match(ansLineRe) || line.match(ansLineLooseRe);
       if (aMatch && cur) {
         const val = aMatch[1].trim();
-        // 处理 "答案：C 解析：xxxx" 写在同一行的情况
         const inlineExpSplit = val.split(/\s*(?:【?\s*(?:答案解析|解析|详解)\s*】?)\s*[:：]\s*/);
-        cur.ans = inlineExpSplit[0].trim();
+        let rawAns = inlineExpSplit[0].trim();
+        // 学习通格式 "C:是科学的世界观;" 或 "ABC:选项1; 选项2;" -> 只提取前导纯选项字母，避免选项正文里偶发字母干扰
+        const cxChoiceM = rawAns.match(/^([A-F]{1,6})\s*[:：]/i);
+        if (cxChoiceM && cur.opts.length >= 2) {
+          rawAns = cxChoiceM[1].toUpperCase();
+        }
+        cur.ans = rawAns;
         if (inlineExpSplit[1]) {
           cur.origExp = (cur.origExp ? cur.origExp + "\n" : "") + inlineExpSplit[1].trim();
           readingField = "exp";
@@ -397,7 +402,8 @@
       // 5. 显式解析行
       const eMatch = line.match(expLineRe);
       if (eMatch && cur) {
-        cur.origExp = (cur.origExp ? cur.origExp + "\n" : "") + eMatch[1].trim();
+        const expVal = eMatch[1].trim();
+        if (expVal) cur.origExp = (cur.origExp ? cur.origExp + "\n" : "") + expVal;
         readingField = "exp";
         continue;
       }
@@ -414,11 +420,11 @@
         continue;
       }
 
-      // 7. 选项行（A. / B. / C. ...）
-      if (cur && /^[A-F][\.、\)\）]\s*\S/.test(line)) {
-        const splitOpts = splitInlineOptions(line);
+      // 7. 选项行（兼容学习通/Word 列表圆点前缀 "• A. xxx" / "● B. xxx"）
+      const lineNoBullet = line.replace(/^[•·●○▪▫■□\-\*]+\s*/, "");
+      if (cur && /^[A-F][\.、\)\）]\s*\S/.test(lineNoBullet)) {
+        const splitOpts = splitInlineOptions(lineNoBullet);
         if (splitOpts && splitOpts.length) {
-          // 防护：如果已经有 A-D 选项且又遇到新的 A 选项，不再强行叠加成 G/H/I...
           const existingLetters = new Set(cur.opts.map((o) => o[0]));
           const isDuplicateRestart = existingLetters.has(splitOpts[0].letter) && cur.opts.length >= 2;
           if (!isDuplicateRestart) {
@@ -465,14 +471,14 @@
 
         if (!isAnswerSubPoint) {
           pushCurrent();
-          // 检测题干前缀自带的 [多选] / 【判断】 标签
+          // 检测题干前缀自带的 (单选题) / [多选] / 【判断题】 标签
           let qType = currentTypeHint;
           let qTypeLabel = currentTypeLabel;
           let cleanRest = rest;
-          const tagM = rest.match(/^[【\[\(（](单选|多选|判断|填空|简答|名词解释|论述|A1|A2|A3|A4|B1)[】\]\)）]\s*(.*)$/);
+          const tagM = rest.match(/^[【\[\(（](单选|多选|判断|填空|简答|名词解释|论述|不定项|A1|A2|A3|A4|B1)题?[】\]\)）]\s*(.*)$/);
           if (tagM) {
             qType = detectTypeFromLabel(tagM[1]);
-            qTypeLabel = tagM[1];
+            qTypeLabel = tagM[1].endsWith("题") || tagM[1] === "名词解释" ? tagM[1] : tagM[1] + "题";
             cleanRest = tagM[2];
           }
           cur = {
@@ -639,6 +645,111 @@
   }
 
   /**
+   * 纯前端 MS-DOC (Word 97-2003 OLE2) 文本提取器（基于内置 XLSX.CFB，零服务端依赖）
+   */
+  function extractBinaryDocText(u8Input) {
+    if (!global.XLSX || !global.XLSX.CFB) {
+      throw new Error("缺少 OLE2 解析组件，请将文件另存为 .docx 后重试");
+    }
+    const cfb = global.XLSX.CFB.read(u8Input, { type: "array" });
+    const wdEntry = global.XLSX.CFB.find(cfb, "WordDocument");
+    if (!wdEntry || !wdEntry.content) {
+      throw new Error("该 .doc 文件内部缺少 Word 正文流，请用 WPS 另存为 .docx 或复制文本导入");
+    }
+    const wd = new Uint8Array(wdEntry.content);
+    const wdv = new DataView(wd.buffer, wd.byteOffset, wd.byteLength);
+    const flags = wdv.getUint16(10, true);
+    if (flags & 0x0100) {
+      throw new Error("该 .doc 文件已设置密码/加密保护，请先解除保护或复制全文切到「粘贴文本」导入");
+    }
+    const tblName = (flags & 0x0200) ? "1Table" : "0Table";
+    const ccpText = wdv.getUint32(0x004C, true);
+    const fcClx = wdv.getUint32(0x01A2, true);
+    const lcbClx = wdv.getUint32(0x01A6, true);
+    const tblEntry = global.XLSX.CFB.find(cfb, tblName);
+    if (!tblEntry || !tblEntry.content) {
+      throw new Error("未能读取 Word 文本索引表，请用 WPS 另存为 .docx 后导入");
+    }
+    const tbl = new Uint8Array(tblEntry.content);
+    const tdv = new DataView(tbl.buffer, tbl.byteOffset, tbl.byteLength);
+
+    let pos = fcClx;
+    const end = Math.min(tbl.length, fcClx + lcbClx);
+    while (pos < end && tbl[pos] === 0x01) {
+      const cbGrpprl = tdv.getInt16(pos + 1, true);
+      pos += 3 + cbGrpprl;
+    }
+    if (pos >= end || tbl[pos] !== 0x02) {
+      throw new Error("未能定位 Word 文本分片表 (Pcdt)，请另存为 .docx 后导入");
+    }
+    const lcbPcdt = tdv.getUint32(pos + 1, true);
+    const plcStart = pos + 5;
+    const n = Math.floor((lcbPcdt - 4) / 12);
+    const cps = [];
+    for (let i = 0; i <= n; i++) {
+      cps.push(tdv.getUint32(plcStart + i * 4, true));
+    }
+    const pcdBase = plcStart + (n + 1) * 4;
+    const utf16Dec = new TextDecoder("utf-16le");
+    let out = "";
+    for (let i = 0; i < n; i++) {
+      const cpStart = cps[i];
+      const cpEnd = Math.min(cps[i + 1], ccpText || cps[i + 1]);
+      if (cpEnd <= cpStart) continue;
+      const len = cpEnd - cpStart;
+      const fcCompressed = tdv.getUint32(pcdBase + i * 8 + 2, true);
+      const isAnsi = (fcCompressed & 0x40000000) !== 0;
+      const fc = fcCompressed & 0x3FFFFFFF;
+      if (isAnsi) {
+        const byteOff = fc >>> 1;
+        const slice = wd.subarray(byteOff, byteOff + len);
+        let chunk = "";
+        for (let k = 0; k < slice.length; k++) chunk += String.fromCharCode(slice[k]);
+        out += chunk;
+      } else {
+        const slice = wd.subarray(fc, fc + len * 2);
+        out += utf16Dec.decode(slice);
+      }
+      if (ccpText && cpEnd >= ccpText) break;
+    }
+    return out
+      .replace(/\x13[^\x14\x15]*\x14/g, "")
+      .replace(/\x13[^\x15]*\x15/g, "")
+      .replace(/[\x13\x14\x15\x01\x08]/g, "")
+      .replace(/\x07/g, "\n")
+      .replace(/[\r\v\f]/g, "\n")
+      .replace(/\n{3,}/g, "\n\n");
+  }
+
+  function extractRtfText(u8) {
+    const raw = new TextDecoder("latin1").decode(u8);
+    return raw
+      .replace(/\\par\b/g, "\n")
+      .replace(/\\line\b/g, "\n")
+      .replace(/\\tab\b/g, " ")
+      .replace(/\\u(-?\d+)\??/g, (_, n) => {
+        const code = parseInt(n, 10);
+        return String.fromCharCode(code < 0 ? code + 65536 : code);
+      })
+      .replace(/\{\\[^{}]*\}/g, "")
+      .replace(/\\[a-z]+-?\d*\s?/gi, "")
+      .replace(/[{}]/g, "");
+  }
+
+  function stripHtmlToLines(html) {
+    return String(html || "")
+      .replace(/<script[\s\S]*?<\/script>/gi, "")
+      .replace(/<style[\s\S]*?<\/style>/gi, "")
+      .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h[1-6])[^>]*>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&amp;/gi, "&")
+      .replace(/&quot;/gi, '"');
+  }
+
+  /**
    * 入口：解析任意上传的文件（File 对象）
    */
   async function parseFile(file, options) {
@@ -721,7 +832,48 @@
     }
 
     if (ext === "doc") {
-      throw new Error("浏览器暂不支持旧版二进制 .doc 格式，请在 Word/WPS 中「另存为 .docx」后拖入即可秒识别！");
+      const buf = await file.arrayBuffer();
+      const u8 = new Uint8Array(buf);
+      const isZip = u8.length >= 4 && u8[0] === 0x50 && u8[1] === 0x4B && u8[2] === 0x03 && u8[3] === 0x04;
+      const isOle2 = u8.length >= 8 && u8[0] === 0xD0 && u8[1] === 0xCF && u8[2] === 0x11 && u8[3] === 0xE0;
+
+      // 情况 1：实为 .docx 改后缀的 .doc
+      if (isZip) {
+        if (!global.mammoth) throw new Error("未加载 Word 解析库 (mammoth.browser.min.js)");
+        const rawRes = await global.mammoth.extractRawText({ arrayBuffer: buf });
+        const rawText = normalizeFullWidth(rawRes.value || "");
+        const res = parsePlainText(rawText, opts);
+        return buildParseResult(res.questions, [], [], rawText, opts);
+      }
+
+      // 情况 2：真正的 Word 97-2003 二进制 OLE2 .doc（利用内置 XLSX.CFB 纯前端读取 Piece Table）
+      if (isOle2) {
+        const rawText = normalizeFullWidth(extractBinaryDocText(u8));
+        const res = parsePlainText(rawText, opts);
+        return buildParseResult(res.questions, [], [], rawText, opts);
+      }
+
+      // 情况 3：RTF / HTML / MHTML / 纯文本伪装的 .doc
+      let headStr = "";
+      try { headStr = new TextDecoder("utf-8", { fatal: false }).decode(u8.subarray(0, 512)); } catch (e) {}
+      if (/^\{\\rtf/i.test(headStr.trim())) {
+        const rtfText = normalizeFullWidth(extractRtfText(u8));
+        const res = parsePlainText(rtfText, opts);
+        return buildParseResult(res.questions, [], [], rtfText, opts);
+      }
+      let decoded = "";
+      try {
+        decoded = new TextDecoder("utf-8", { fatal: true }).decode(u8);
+      } catch (e) {
+        try { decoded = new TextDecoder("gb18030").decode(u8); } catch (e2) { decoded = new TextDecoder("utf-8").decode(u8); }
+      }
+      if (/<html|<!doctype|<body|<p[\s>]|<table/i.test(decoded.slice(0, 2000))) {
+        const plain = stripHtmlToLines(decoded);
+        const res = parsePlainText(plain, opts);
+        return buildParseResult(res.questions, [], [], plain, opts);
+      }
+      const res = parsePlainText(decoded, opts);
+      return buildParseResult(res.questions, [], [], res.rawText, opts);
     }
 
     // 5. PDF (.pdf) 文件（按 Y 坐标精准还原换行 + 扫描版检测）

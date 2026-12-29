@@ -12,7 +12,7 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" href="icons/favicon.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="css/styles.css?v=4.1" />
+  <link rel="stylesheet" href="css/styles.css?v=4.2" />
 </head>
 <body>
 
@@ -120,6 +120,10 @@
           </select>
         </div>
         <div class="me-row no-tap">
+          <span class="me-row-l"><strong>边刷边后台预讲下 2 题</strong><small>已配 Key 时切下一题 0 秒瞬出 4 格精讲</small></span>
+          <button class="shell-chip" id="mePrefetchBtn" onclick="App.toggleAutoPrefetch()">已关闭</button>
+        </div>
+        <div class="me-row no-tap">
           <span class="me-row-l"><strong>护眼主题</strong></span>
           <div class="me-seg">
             <button class="me-seg-btn" id="meThWarm" onclick="App.setTheme('warm')">暖纸</button>
@@ -157,7 +161,7 @@
         </button>
       </section>
 
-      <div class="me-footer-note">暖灯 v4.1 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
+      <div class="me-footer-note">暖灯 v4.2 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
     </main>
 
     <!-- 底部固定 4-Tab 原生导航栏（极简统一线条 SVG 图标） -->
@@ -338,6 +342,7 @@
             <button class="sheet-seg-btn" id="shRecite" onclick="App.toggleRecite()">背题模式</button>
             <button class="sheet-seg-btn" id="shShuffle" onclick="App.toggleShuffle()">乱序出题</button>
             <button class="sheet-seg-btn" id="shDedup" onclick="App.toggleDedup()">隐藏重复</button>
+            <button class="sheet-seg-btn" id="shPrefetch" onclick="App.toggleAutoPrefetch()">后台预讲</button>
           </div>
         </div>
         <div class="sheet-section">
@@ -393,14 +398,8 @@
           <label class="dropzone" id="dropzone" for="fileInput">
             <div class="dropzone-icon">📂</div>
             <span class="dropzone-cta">点击从手机 / 电脑选择文件</span>
-            <div class="dropzone-sub">支持 Word(.docx) · PDF · Excel(.xlsx/.csv) · TXT · JSON · HTML（电脑端也可直接拖入）</div>
+            <div class="dropzone-sub">全格式支持：Word(.doc/.docx) · PDF · Excel(.xlsx/.csv) · TXT · JSON · HTML（兼容学习通/超星导出）</div>
           </label>
-          <div class="upload-fallback-tip">
-            <span>📱 安卓 App 内若系统限制无法弹出文件？</span>
-            <button type="button" class="inline-link-btn" onclick="App.copySiteUrl()">复制网址在系统浏览器导题</button>
-            <span>或切到</span>
-            <button type="button" class="inline-link-btn" onclick="App.switchImportMode('paste')">粘贴文本</button>
-          </div>
         </div>
 
         <div id="impModePaste" style="display:none">
@@ -511,6 +510,17 @@
                 </div>
               </div>
             </label>
+            <label class="check-item">
+              <input type="checkbox" id="chkFastBatchModel" />
+              <div style="flex:1">
+                <strong>🚀 双模型加速省钱：批量时临时换用极速模型</strong>
+                <div style="font-size:0.8rem;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap">
+                  <span>批量模型名：</span>
+                  <input type="text" id="aiBatchModelInp" placeholder="如 qwen-flash" style="width:150px;padding:3px 8px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:0.8rem" />
+                  <span>（单题精讲与追问仍用主模型）</span>
+                </div>
+              </div>
+            </label>
           </div>
 
           <div class="ai-progress-box" id="aiProgressBox" style="display:none;margin-top:12px">
@@ -522,9 +532,10 @@
           </div>
 
           <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn primary" id="btnStartAI" onclick="App.startBatchEnhance()">🚀 开始全自动满血加工</button>
+            <button class="btn accent" id="btnFastAI" onclick="App.startFastEnhance()">⚡ 10秒极速开刷（先出闪卡+路线）</button>
+            <button class="btn primary" id="btnStartAI" onclick="App.startBatchEnhance()">🚀 4路并发全库满血加工</button>
             <button class="btn err" id="btnStopAI" style="display:none" onclick="App.stopBatchEnhance()">⏹ 暂停任务（已保存）</button>
-            <button class="btn" onclick="App.openAICfgModal()">⚙️ 修改 API Key / 模型</button>
+            <button class="btn" onclick="App.openAICfgModal()">⚙️ 修改 API Key</button>
           </div>
         </div>
 
@@ -812,10 +823,10 @@
   <script src="vendor/pdf.min.js"></script>
 
   <!-- 应用核心模块 -->
-  <script src="js/store.js?v=4.1"></script>
-  <script src="js/parser.js?v=4.1"></script>
-  <script src="js/ai.js?v=4.1"></script>
-  <script src="js/exporter.js?v=4.1"></script>
-  <script src="js/app.js?v=4.1"></script>
+  <script src="js/store.js?v=4.2"></script>
+  <script src="js/parser.js?v=4.2"></script>
+  <script src="js/ai.js?v=4.2"></script>
+  <script src="js/exporter.js?v=4.2"></script>
+  <script src="js/app.js?v=4.2"></script>
 </body>
 </html>
