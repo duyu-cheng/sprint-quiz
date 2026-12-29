@@ -6,6 +6,24 @@
  */
 (function (global) {
   function triggerDownload(blob, filename) {
+    if (global.AndroidBridge && typeof global.AndroidBridge.saveBase64File === "function") {
+      try {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          if (reader.result) {
+            global.AndroidBridge.saveBase64File(
+              String(reader.result),
+              filename,
+              blob.type || "application/octet-stream"
+            );
+          }
+        };
+        reader.readAsDataURL(blob);
+        return;
+      } catch (e) {
+        console.warn("AndroidBridge direct download fallback:", e);
+      }
+    }
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -16,6 +34,16 @@
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }, 200);
+  }
+
+  function exportFullBackupFile(payload) {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+    const filename = `暖灯全量数据备份-${stamp}.json`;
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    triggerDownload(blob, filename);
+    return filename;
   }
 
   function safeFilename(name) {
@@ -271,6 +299,7 @@ document.documentElement.style.setProperty("--fs",state.fs+"px");setTheme(state.
 
   global.AppExporter = {
     exportBankJSON,
+    exportFullBackupFile,
     exportStandaloneHTML,
     downloadExcelTemplate
   };

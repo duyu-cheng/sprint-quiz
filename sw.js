@@ -5,18 +5,18 @@
  * - 大体积离线解析库 vendor/* 不在首屏预下载，按需导题时懒加载并永久缓存（首屏瘦身 80%+）
  * - 图标与题库数据采用 Cache-First（断网/电梯/地铁也能秒开刷题）
  */
-const CACHE_NAME = "nuan-deng-v4.4";
+const CACHE_NAME = "nuan-deng-v4.5";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./css/styles.css?v=4.4",
-  "./js/store.js?v=4.4",
-  "./js/parser.js?v=4.4",
-  "./js/ai.js?v=4.4",
-  "./js/exporter.js?v=4.4",
-  "./js/app.js?v=4.4",
+  "./css/styles.css?v=4.5",
+  "./js/store.js?v=4.5",
+  "./js/parser.js?v=4.5",
+  "./js/ai.js?v=4.5",
+  "./js/exporter.js?v=4.5",
+  "./js/app.js?v=4.5",
   "./icons/favicon.png",
   "./icons/icon-192.png"
 ];
@@ -42,8 +42,9 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
-  // 不拦截外部 AI API 请求
+  // 不拦截外部 AI API 请求及热更新清单
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith("/ota-manifest.json") || url.pathname.endsWith("/bundled-manifest.json")) return;
 
   const isStaticAsset =
     url.pathname.includes("/vendor/") ||

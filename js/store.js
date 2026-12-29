@@ -403,6 +403,183 @@
     return true;
   }
 
+  // ========= v4.5 全量数据备份与一键恢复 =========
+  async function getAllProgress() {
+    const list = await txStore(STORE_PROGRESS, "readonly", (s) => s.getAll());
+    return list || [];
+  }
+
+  function getDailyStatsRaw() {
+    try {
+      return JSON.parse(localStorage.getItem(DAILY_STATS_KEY) || "null");
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function getBackupSummary() {
+    const bankList = await listBanks();
+    const progList = await getAllProgress();
+    const progMap = new Map(progList.map((p) => [p.bankId, p]));
+    let totalQuestions = 0;
+    let totalFlashcards = 0;
+    let totalDone = 0;
+    let totalWrong = 0;
+    let totalStars = 0;
+    for (const b of bankList) {
+      totalQuestions += (b.questions || []).length;
+      totalFlashcards += (b.flashcards || []).length;
+      const p = progMap.get(b.id);
+      if (p) {
+        totalDone += Object.keys(p.answers || {}).length;
+        totalWrong += Object.keys(p.wrongSet || {}).length;
+        totalStars += Object.keys(p.stars || {}).length;
+      }
+    }
+    return {
+      bankCount: bankList.length,
+      totalQuestions,
+      totalFlashcards,
+      totalDone,
+      totalWrong,
+      totalStars
+    };
+  }
+
+  async function exportFullBackup(opts) {
+    const options = opts || {};
+    const bankList = await listBanks();
+    const progList = await getAllProgress();
+    const summary = await getBackupSummary();
+    const data = {
+      banks: bankList,
+      progressList: progList,
+      prefs: getPrefs(),
+      dailyStats: getDailyStatsRaw(),
+      deletedOfficial: [...getDeletedOfficialSet()]
+    };
+    if (options.includeApiKey) {
+      data.aiConfig = getAIConfig();
+    }
+    return {
+      format: "nuandeng-full-backup",
+      schemaVersion: "1.0",
+      appVersion: "4.5",
+      exportedAt: new Date().toISOString(),
+      includesApiKey: !!options.includeApiKey,
+      summary,
+      data
+    };
+  }
+
+  function parseBackupPayload(input) {
+    let obj = input;
+    if (typeof input === "string") {
+      try {
+        obj = JSON.parse(input);
+      } catch (e) {
+        throw new Error("备份文件不是有效的 JSON 格式");
+      }
+    }
+    if (!obj || typeof obj !== "object") {
+      throw new Error("备份文件内容为空或损坏");
+    }
+    if (obj.format !== "nuandeng-full-backup" || !obj.data || !Array.isArray(obj.data.banks)) {
+      if (Array.isArray(obj.questions)) {
+        throw new Error("这是单个题库 JSON，请前往「题库 → + 导入题库」导入；全量恢复请选择「暖灯全量数据备份-*.json」");
+      }
+      throw new Error("无法识别为暖灯全量备份文件，请确认选择了正确的 .json 备份");
+    }
+    return obj;
+  }
+
+  async function importFullBackup(rawInput, mode) {
+    const payload = parseBackupPayload(rawInput);
+    const restoreMode = mode === "replace" ? "replace" : "merge";
+    const data = payload.data;
+    const bankList = Array.isArray(data.banks) ? data.banks : [];
+    const progList = Array.isArray(data.progressList) ? data.progressList : [];
+
+    if (restoreMode === "replace") {
+      await txStore(STORE_BANKS, "readwrite", (s) => s.clear());
+      await txStore(STORE_PROGRESS, "readwrite", (s) => s.clear());
+    }
+
+    let banksRestored = 0;
+    let totalQuestions = 0;
+    const restoredBankIds = new Set();
+    for (const b of bankList) {
+      if (!b || !b.id) continue;
+      await txStore(STORE_BANKS, "readwrite", (s) => s.put(b));
+      restoredBankIds.add(b.id);
+      banksRestored++;
+      totalQuestions += Array.isArray(b.questions) ? b.questions.length : 0;
+    }
+
+    let progressRestored = 0;
+    for (const p of progList) {
+      if (!p || !p.bankId) continue;
+      if (restoreMode === "replace") {
+        await txStore(STORE_PROGRESS, "readwrite", (s) => s.put(p));
+      } else {
+        const cur = await getProgress(p.bankId);
+        const mergedAnswers = Object.assign({}, cur.answers || {}, p.answers || {});
+        const mergedWrong = Object.assign({}, cur.wrongSet || {}, p.wrongSet || {});
+        for (const qid of Object.keys(p.answers || {})) {
+          if (p.answers[qid] && p.answers[qid].correct && !(p.wrongSet && p.wrongSet[qid])) {
+            delete mergedWrong[qid];
+          }
+        }
+        const merged = {
+          bankId: p.bankId,
+          answers: mergedAnswers,
+          wrongSet: mergedWrong,
+          stars: Object.assign({}, cur.stars || {}, p.stars || {}),
+          fcKnown: Object.assign({}, cur.fcKnown || {}, p.fcKnown || {}),
+          streak: Math.max(Number(cur.streak) || 0, Number(p.streak) || 0)
+        };
+        await txStore(STORE_PROGRESS, "readwrite", (s) => s.put(merged));
+      }
+      progressRestored++;
+    }
+
+    if (data.prefs && typeof data.prefs === "object") {
+      if (restoreMode === "replace") {
+        savePrefs(data.prefs);
+      } else {
+        savePrefs(Object.assign({}, getPrefs(), data.prefs));
+      }
+    }
+
+    if (data.dailyStats && data.dailyStats.date === todayStr()) {
+      const curCnt = getTodayCount();
+      const bakCnt = Number(data.dailyStats.count) || 0;
+      const nextCnt = restoreMode === "replace" ? bakCnt : Math.max(curCnt, bakCnt);
+      try {
+        localStorage.setItem(DAILY_STATS_KEY, JSON.stringify({ date: todayStr(), count: nextCnt }));
+      } catch (e) {}
+    }
+
+    if (restoreMode === "replace") {
+      saveDeletedOfficialSet(new Set(Array.isArray(data.deletedOfficial) ? data.deletedOfficial : []));
+    } else {
+      const delSet = getDeletedOfficialSet();
+      restoredBankIds.forEach((id) => delSet.delete(id));
+      saveDeletedOfficialSet(delSet);
+    }
+
+    let aiRestored = false;
+    if (data.aiConfig && typeof data.aiConfig === "object") {
+      const curAi = getAIConfig();
+      if (restoreMode === "replace" || !curAi.apiKey) {
+        saveAIConfig(data.aiConfig);
+        aiRestored = true;
+      }
+    }
+
+    return { banksRestored, progressRestored, totalQuestions, aiRestored };
+  }
+
   global.AppStore = {
     genId,
     getPrefs,
@@ -417,6 +594,11 @@
     deleteBank,
     getProgress,
     saveProgress,
+    getAllProgress,
+    getBackupSummary,
+    exportFullBackup,
+    parseBackupPayload,
+    importFullBackup,
     getCachedPublicCatalog,
     fetchPublicCatalog,
     claimPublicBank,

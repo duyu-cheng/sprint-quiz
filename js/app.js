@@ -9,6 +9,15 @@
   const AI = global.AppAI;
   const Exporter = global.AppExporter;
 
+  const APP_WEB_VERSION = "4.5";
+  const APP_WEB_VERSION_CODE = 45;
+  const REMOTE_OTA_MANIFESTS = [
+    "https://iridescent-sunflower-619188.netlify.app/ota-manifest.json",
+    "https://duyu-cheng.github.io/sprint-quiz/ota-manifest.json"
+  ];
+  let pendingBackupPayload = null;
+  let otaPendingInfo = null; // { version, changelog } when OTA downloaded and waiting reload
+
   let prefs = Store.getPrefs();
   let banks = [];
   let currentBank = null;
@@ -588,6 +597,352 @@
     const unclaimedCnt = (catalog.banks || []).filter((x) => !ownedIds.has(x.id)).length;
     const pubEl = document.getElementById("mePubCnt");
     if (pubEl) pubEl.textContent = unclaimedCnt ? `还有 ${unclaimedCnt} 科可领` : "已全部领取";
+
+    const sum = await Store.getBackupSummary();
+    const bkMeta = document.getElementById("meBackupMeta");
+    if (bkMeta) bkMeta.textContent = sum.bankCount ? `${sum.bankCount} 科 · ${sum.totalDone} 记录` : "一键备份";
+    refreshVersionBadges();
+  }
+
+  function getNativeAppInfo() {
+    if (global.AndroidBridge && typeof global.AndroidBridge.getAppInfo === "function") {
+      try {
+        const info = JSON.parse(global.AndroidBridge.getAppInfo());
+        if (info && info.isApk) return info;
+      } catch (e) {}
+    }
+    return {
+      isApk: isOfflineApkHost(),
+      hasOtaEngine: false,
+      apkVersionName: isOfflineApkHost() ? "3.0.0" : "",
+      apkVersionCode: isOfflineApkHost() ? 30 : 0,
+      activeWebVersion: APP_WEB_VERSION,
+      activeWebVersionCode: APP_WEB_VERSION_CODE,
+      otaActive: false,
+      pendingWebVersion: ""
+    };
+  }
+
+  function refreshVersionBadges() {
+    const info = getNativeAppInfo();
+    const verEl = document.getElementById("meVersionVal");
+    const subEl = document.getElementById("meUpdateSub");
+    const footEl = document.getElementById("meFooterNote");
+    const banner = document.getElementById("otaReadyBanner");
+    const bannerTxt = document.getElementById("otaReadyBannerTxt");
+
+    const pendingVer = (otaPendingInfo && otaPendingInfo.version) || info.pendingWebVersion || "";
+    if (banner) {
+      if (pendingVer) {
+        banner.style.display = "";
+        if (bannerTxt) bannerTxt.textContent = `✨ 暖灯 v${pendingVer} 已在后台就绪，点击 0.2 秒切换（题库 100% 保留）`;
+      } else {
+        banner.style.display = "none";
+      }
+    }
+
+    if (verEl) {
+      if (pendingVer) {
+        verEl.textContent = `有新版 v${pendingVer}`;
+      } else if (info.isApk) {
+        verEl.textContent = `App v${info.apkVersionName} · 内核 v${APP_WEB_VERSION}`;
+      } else {
+        verEl.textContent = `网页版 v${APP_WEB_VERSION}`;
+      }
+    }
+    if (subEl) {
+      if (pendingVer) {
+        subEl.textContent = `新内核 v${pendingVer} 已下载完成，点此立即应用，无需重装`;
+      } else if (info.isApk && info.hasOtaEngine) {
+        subEl.textContent = info.otaActive
+          ? "已启用免重装热更新内核，题库与错题自动保留"
+          : "支持免重装自动热更新，平时升级不用重装 App";
+      } else if (info.isApk) {
+        subEl.textContent = "升级至 v3.1.0 后将支持免重装自动热更新";
+      } else {
+        subEl.textContent = "网页版打开即自动同步最新内核，题库仅存本机";
+      }
+    }
+    if (footEl) {
+      footEl.textContent = info.isApk
+        ? `暖灯 App v${info.apkVersionName}（内核 v${APP_WEB_VERSION}）· 离线护眼刷题 · 数据仅存本机`
+        : `暖灯 v${APP_WEB_VERSION} · 护眼刷题与 AI 精讲 · 数据仅存本机`;
+    }
+  }
+
+  // ========= v4.5 全量数据备份与一键恢复 UI =========
+  async function openBackupSheet() {
+    pendingBackupPayload = null;
+    const prevEl = document.getElementById("backupRestorePreview");
+    if (prevEl) { prevEl.style.display = "none"; prevEl.innerHTML = ""; }
+    const fileInp = document.getElementById("backupFileInput");
+    if (fileInp) fileInp.value = "";
+    const chk = document.getElementById("chkBackupApiKey");
+    if (chk) chk.checked = false;
+
+    const sum = await Store.getBackupSummary();
+    const box = document.getElementById("backupSummaryBox");
+    if (box) {
+      box.innerHTML = `
+        <div style="font-weight:800;font-size:0.88rem">当前本机刷题数据</div>
+        <div class="backup-stat-grid">
+          <div class="backup-stat-item"><div class="backup-stat-num">${sum.bankCount}</div><div class="backup-stat-lbl">题库</div></div>
+          <div class="backup-stat-item"><div class="backup-stat-num">${sum.totalQuestions}</div><div class="backup-stat-lbl">题目</div></div>
+          <div class="backup-stat-item"><div class="backup-stat-num">${sum.totalDone}</div><div class="backup-stat-lbl">已刷记录</div></div>
+          <div class="backup-stat-item"><div class="backup-stat-num">${sum.totalWrong}</div><div class="backup-stat-lbl">错题</div></div>
+        </div>`;
+    }
+    document.getElementById("sheetDataBackup")?.classList.add("open");
+  }
+
+  async function exportFullBackupUI() {
+    try {
+      const includeApiKey = !!document.getElementById("chkBackupApiKey")?.checked;
+      const payload = await Store.exportFullBackup({ includeApiKey });
+      const filename = Exporter.exportFullBackupFile(payload);
+      const isApk = getNativeAppInfo().isApk;
+      toast(
+        isApk
+          ? `✅ 正在保存到手机「下载」目录：${filename}`
+          : `✅ 已导出全量备份：${filename}`,
+        3200
+      );
+    } catch (e) {
+      toast("❌ 导出备份失败：" + (e.message || e), 3200);
+    }
+  }
+
+  function handleBackupFileSelect(file) {
+    if (!file) return;
+    const prevEl = document.getElementById("backupRestorePreview");
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = Store.parseBackupPayload(String(reader.result || ""));
+        pendingBackupPayload = parsed;
+        const s = parsed.summary || {};
+        const bankCount = Array.isArray(parsed.data?.banks) ? parsed.data.banks.length : (s.bankCount || 0);
+        const totalQuestions = s.totalQuestions || (parsed.data?.banks || []).reduce((acc, b) => acc + ((b.questions || []).length), 0);
+        const totalDone = s.totalDone || (parsed.data?.progressList || []).reduce((acc, p) => acc + Object.keys(p.answers || {}).length, 0);
+        const dt = parsed.exportedAt ? new Date(parsed.exportedAt).toLocaleString("zh-CN", { hour12: false }) : "未知时间";
+
+        if (prevEl) {
+          prevEl.style.display = "";
+          prevEl.innerHTML = `<div class="backup-restore-card">
+            <div style="font-weight:800;color:var(--primary)">✅ 已识别暖灯全量备份</div>
+            <div>备份时间：<strong>${esc(dt)}</strong><br/>包含内容：<strong>${bankCount} 个题库</strong> · ${totalQuestions} 题 · ${totalDone} 条刷题进度${parsed.includesApiKey ? " · 含 AI 配置" : ""}</div>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-top:2px">
+              <button class="btn primary" style="width:100%" onclick="App.confirmRestoreBackup('merge')">✅ 智能合并恢复（推荐，不删本机其他题库）</button>
+              <button class="btn sm" style="width:100%" onclick="App.confirmRestoreBackup('replace')">覆盖恢复（完全按此备份还原）</button>
+            </div>
+          </div>`;
+        }
+      } catch (e) {
+        pendingBackupPayload = null;
+        if (prevEl) {
+          prevEl.style.display = "";
+          prevEl.innerHTML = `<div class="warn-banner">❌ ${esc(e.message || String(e))}</div>`;
+        }
+      }
+    };
+    reader.onerror = () => toast("❌ 读取文件失败，请重试");
+    reader.readAsText(file, "utf-8");
+  }
+
+  async function confirmRestoreBackup(mode) {
+    if (!pendingBackupPayload) return;
+    if (mode === "replace" && !confirm("覆盖恢复会先清空当前设备里的题库，再完全按备份文件还原，确定继续吗？")) {
+      return;
+    }
+    try {
+      const res = await Store.importFullBackup(pendingBackupPayload, mode);
+      pendingBackupPayload = null;
+      prefs = Store.getPrefs();
+      document.documentElement.style.setProperty("--fs", (prefs.fs || 17) + "px");
+      setTheme(prefs.theme || "warm");
+      refreshAITopBadge();
+      closeSheet("sheetDataBackup");
+      await switchMainTab(mainTab || "home");
+      toast(`🎉 恢复成功！已还原 ${res.banksRestored} 个题库（共 ${res.totalQuestions} 题）与刷题进度`, 3500);
+    } catch (e) {
+      toast("❌ 恢复失败：" + (e.message || e), 3500);
+    }
+  }
+
+  // ========= v4.5 热更新 & 覆盖安装防呆检查 =========
+  function openUpdateSheet(title, html) {
+    const t = document.getElementById("updateSheetTitle");
+    const b = document.getElementById("updateSheetBody");
+    if (t) t.textContent = title || "🔄 检查更新";
+    if (b) b.innerHTML = html || "";
+    document.getElementById("sheetUpdateInfo")?.classList.add("open");
+  }
+
+  function openApkDownloadUrl(url) {
+    const target = url || "https://iridescent-sunflower-619188.netlify.app/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
+    if (global.AndroidBridge && typeof global.AndroidBridge.openExternalUrl === "function") {
+      global.AndroidBridge.openExternalUrl(target);
+      return;
+    }
+    window.open(target, "_blank", "noopener");
+  }
+
+  function applyOtaUpdateNow() {
+    if (global.AndroidBridge && typeof global.AndroidBridge.applyUpdateNow === "function") {
+      toast("✨ 正在切换到最新版暖灯（题库 100% 保留）...", 1800);
+      setTimeout(() => global.AndroidBridge.applyUpdateNow(), 180);
+      return;
+    }
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((r) => r.update());
+      }).catch(() => {});
+    }
+    const base = window.location.origin + window.location.pathname;
+    window.location.replace(base + "?v=" + Date.now());
+  }
+
+  function handleOtaEvent(raw) {
+    let ev = raw;
+    if (typeof raw === "string") {
+      try { ev = JSON.parse(raw); } catch (e) { return; }
+    }
+    if (!ev || !ev.status) return;
+    const manual = !!ev.manual;
+
+    if (ev.status === "checking") {
+      if (manual) {
+        openUpdateSheet("🔄 检查更新", `<div class="preview-box" style="text-align:center;padding:18px">⏳ 正在连接服务器检查暖灯最新版本...</div>`);
+      }
+      return;
+    }
+
+    if (ev.status === "downloading") {
+      if (manual) {
+        const pct = Math.max(5, Math.min(100, Number(ev.progress) || 0));
+        openUpdateSheet("⬇️ 正在静默热更新", `
+          <div style="font-size:0.88rem;font-weight:700">正在下载暖灯新内核 v${esc(ev.version || "")}（${pct}%）</div>
+          <div class="update-prog-track"><div class="update-prog-fill" style="width:${pct}%"></div></div>
+          <div style="font-size:0.79rem;color:var(--muted)">仅更新轻量的页面脚本，不重装 App，你的题库与错题 100% 原样保留...</div>
+        `);
+      }
+      return;
+    }
+
+    if (ev.status === "ready") {
+      otaPendingInfo = { version: ev.version || "", changelog: ev.changelog || "" };
+      refreshVersionBadges();
+      if (manual) {
+        openUpdateSheet("✨ 新版本已准备就绪", `
+          <div class="backup-tip-box">🎉 暖灯新内核 <strong>v${esc(ev.version || "")}</strong> 已下载并校验通过！无需重装软件，你的全部题库、错题与进度 100% 保留。</div>
+          ${ev.changelog ? `<div class="update-changelog"><strong>更新内容：</strong>\n${esc(ev.changelog)}</div>` : ""}
+          <button class="btn primary" style="width:100%" onclick="App.applyOtaUpdateNow()">✨ 立即应用新版（0.2 秒热切）</button>
+        `);
+      } else {
+        toast(`✨ 暖灯 v${ev.version || ""} 已在后台下好，下次打开自动升级`, 3200);
+      }
+      return;
+    }
+
+    if (ev.status === "apk_required") {
+      const apkUrl = ev.apkDownloadUrl || "https://iridescent-sunflower-619188.netlify.app/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
+      if (manual) {
+        openUpdateSheet(`🚀 发现新版 App v${ev.latestApkVersionName || ""}`, `
+          <div class="update-warn-card">
+            <strong>⚠️ 覆盖安装防丢提醒（必看）</strong><br/>
+            请下载后<strong>直接点击安装覆盖升级，千万不要先卸载旧版！</strong><br/>
+            直接覆盖安装会自动保留你导入的所有题库、错题本、闪卡与做题进度。
+          </div>
+          ${ev.changelog ? `<div class="update-changelog"><strong>新版亮点：</strong>\n${esc(ev.changelog)}</div>` : ""}
+          <button class="btn primary" style="width:100%" onclick="App.openApkDownloadUrl('${esc(apkUrl)}')">⬇️ 下载新版 APK（直接覆盖安装）</button>
+          <button class="btn sm" style="width:100%" onclick="App.closeSheet('sheetUpdateInfo');App.openBackupSheet()">📦 升级前先导出一份全量备份（更安心）</button>
+        `);
+      }
+      return;
+    }
+
+    if (ev.status === "up_to_date") {
+      if (manual) {
+        const info = getNativeAppInfo();
+        openUpdateSheet("✅ 已是最新版本", `
+          <div class="backup-tip-box">当前已是最新暖灯 <strong>App v${esc(info.apkVersionName || "")}（内核 v${esc(APP_WEB_VERSION)}）</strong>。<br/>以后发布新功能时，联网打开会自动静默热更新，无需重装软件。</div>
+          <button class="btn" style="width:100%" onclick="App.closeSheet('sheetUpdateInfo')">好的</button>
+        `);
+      }
+      return;
+    }
+
+    if (ev.status === "error" && manual) {
+      openUpdateSheet("⚠️ 暂时无法连上更新服务", `
+        <div class="warn-banner">${esc(ev.message || "当前离线或网络波动，不影响本地离线刷题，联网后再试即可。")}</div>
+        <button class="btn" style="width:100%" onclick="App.closeSheet('sheetUpdateInfo')">知道了</button>
+      `);
+    }
+  }
+
+  async function fetchRemoteOtaManifest() {
+    const urls = isOfflineApkHost()
+      ? REMOTE_OTA_MANIFESTS
+      : ["ota-manifest.json", ...REMOTE_OTA_MANIFESTS];
+    for (const u of urls) {
+      try {
+        const sep = u.includes("?") ? "&" : "?";
+        const resp = await fetch(u + sep + "t=" + Date.now(), { cache: "no-store" });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && data.webVersionCode) return data;
+        }
+      } catch (e) {}
+    }
+    throw new Error("当前离线或网络超时，请联网后再试");
+  }
+
+  async function checkAppUpdate(manual) {
+    if (global.AndroidBridge && typeof global.AndroidBridge.checkForUpdate === "function") {
+      if (manual) {
+        openUpdateSheet("🔄 检查更新", `<div class="preview-box" style="text-align:center;padding:18px">⏳ 正在检查暖灯最新版本...</div>`);
+      }
+      global.AndroidBridge.checkForUpdate(!!manual);
+      return;
+    }
+
+    // 网页版或旧版无热更引擎的 APK：直接读线上 ota-manifest.json
+    if (manual) {
+      openUpdateSheet("🔄 检查更新", `<div class="preview-box" style="text-align:center;padding:18px">⏳ 正在检查最新版本...</div>`);
+    }
+    try {
+      const manifest = await fetchRemoteOtaManifest();
+      const info = getNativeAppInfo();
+      const needApk = info.isApk && Number(manifest.latestApkVersionCode || 0) > Number(info.apkVersionCode || 0);
+      if (needApk) {
+        handleOtaEvent({
+          status: "apk_required",
+          manual: !!manual,
+          latestApkVersionName: manifest.latestApkVersionName || "",
+          apkDownloadUrl: manifest.apkDownloadUrl || "",
+          changelog: manifest.changelog || ""
+        });
+        return;
+      }
+      if (Number(manifest.webVersionCode || 0) > APP_WEB_VERSION_CODE) {
+        if (manual) {
+          openUpdateSheet(`✨ 发现新版本 v${manifest.webVersion}`, `
+            <div class="backup-tip-box">线上已发布 <strong>暖灯 v${esc(manifest.webVersion)}</strong>，点击下方立即刷新切换，本机题库与进度 100% 保留。</div>
+            ${manifest.changelog ? `<div class="update-changelog"><strong>更新内容：</strong>\n${esc(manifest.changelog)}</div>` : ""}
+            <button class="btn primary" style="width:100%" onclick="App.applyOtaUpdateNow()">🔄 立即刷新启用新版</button>
+          `);
+        }
+      } else if (manual) {
+        openUpdateSheet("✅ 已是最新版本", `
+          <div class="backup-tip-box">当前已是最新暖灯 <strong>v${esc(APP_WEB_VERSION)}</strong>。<br/>提示：你的所有题库与刷题进度均安全保存在本机，也可随时在「备份 / 恢复」导出一份留底。</div>
+          <button class="btn" style="width:100%" onclick="App.closeSheet('sheetUpdateInfo')">好的</button>
+        `);
+      }
+    } catch (e) {
+      if (manual) {
+        handleOtaEvent({ status: "error", manual: true, message: e.message || "检查更新失败" });
+      }
+    }
   }
 
   async function openBankPickerSheet() {
@@ -2440,8 +2795,8 @@
     const body = document.getElementById("installGuideBody");
 
     const apkDownloadCard = !isIOS ? `<div class="install-step" style="background:var(--accent-soft);border-color:var(--accent)">
-      <div class="install-step-title" style="color:var(--accent)">🕯️ 安卓 / 鸿蒙手机最省事：直接装「暖灯」App（2.5MB）</div>
-      原生支持手机文件管理器导入 Word / PDF / Excel，全屏无地址栏，以后网站升级 App 自动热更新！
+      <div class="install-step-title" style="color:var(--accent)">🕯️ 安卓 / 鸿蒙手机最省事：直接装「暖灯」全离线 App（6.7MB）</div>
+      免梯子 0.2 秒离线秒开，原生支持导入 Word / PDF / Excel，内置免重装自动热更新，覆盖升级不丢题库！
       <div style="margin-top:8px"><a class="btn sm accent" href="downloads/暖灯-安卓版.apk" download="暖灯-安卓版.apk" style="text-decoration:none">⬇️ 一键下载 暖灯-安卓版.apk</a></div>
     </div>` : "";
 
@@ -3465,6 +3820,7 @@ D. 芽孢
 
   // ========= 启动 =========
   async function init() {
+    global.__onOtaEvent = handleOtaEvent;
     document.documentElement.style.setProperty("--fs", (prefs.fs || 17) + "px");
     setTheme(prefs.theme || "warm");
     refreshAITopBadge();
@@ -3472,10 +3828,17 @@ D. 芽孢
     initPWA();
     await Store.ensureSeedData();
     await switchMainTab("home");
+    refreshVersionBadges();
+    // 通知安卓原生 OTA 看门狗：当前版本首屏渲染健康，绝不触发回滚
+    if (global.AndroidBridge && typeof global.AndroidBridge.markBootHealthy === "function") {
+      try { global.AndroidBridge.markBootHealthy(); } catch (e) {}
+    }
   }
 
   global.App = {
     setTheme, cycleTheme, stepFont, setExactFont, goHome, exitHub, switchMainTab, closeSheet,
+    openBackupSheet, exportFullBackupUI, handleBackupFileSelect, confirmRestoreBackup,
+    checkAppUpdate, applyOtaUpdateNow, openApkDownloadUrl,
     homeQuickStart, openExamDateSheet, setQuickExamDays, saveExamDate, clearExamDate,
     openBankPickerSheet, selectActiveBank, openBankActionsSheet, openCurrentBankActions, renameBankById, cleanImportedTitle,
     openBankManageQs, openBankAppendImport, openPublicBanksSheet, claimPublicBankUI, claimAllPublicBanksUI,
