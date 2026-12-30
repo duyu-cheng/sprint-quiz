@@ -41,32 +41,47 @@
         <button class="shell-chip primary" onclick="App.applyOtaUpdateNow()">立即切换</button>
       </section>
 
-      <!-- 欢迎与期末倒计时卡（方案 B） -->
-      <section class="welcome-card">
-        <div class="welcome-left">
-          <div class="welcome-title" id="homeGreeting">欢迎回来，冲刺中</div>
-          <div class="welcome-sub" id="homeSubTip">每天清 30 题，考前稳拿高分</div>
-          <button class="countdown-pill" id="homeCountdownBtn" onclick="App.openExamDateSheet()">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
-            <span id="homeCountdownTxt">设置期末考倒计时</span>
-          </button>
+      <div class="home-hd-grid">
+        <div class="home-hd-left">
+          <!-- 欢迎与期末倒计时卡（方案 B） -->
+          <section class="welcome-card">
+            <div class="welcome-left">
+              <div class="welcome-title" id="homeGreeting">欢迎回来，冲刺中</div>
+              <div class="welcome-sub" id="homeSubTip">每天清 30 题，考前稳拿高分</div>
+              <button class="countdown-pill" id="homeCountdownBtn" onclick="App.openExamDateSheet()">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                <span id="homeCountdownTxt">设置期末考倒计时</span>
+              </button>
+            </div>
+            <div class="welcome-mascot" aria-hidden="true">
+              <img src="icons/icon-192.png?v=4.11" alt="暖灯" class="welcome-owl-img" />
+            </div>
+          </section>
+
+          <!-- 今日学习状态主卡（动态渲染：有题库显示刷题卡 / 空题库显示引导卡） -->
+          <section id="homeHeroHost"></section>
         </div>
-        <div class="welcome-mascot" aria-hidden="true">
-          <img src="icons/icon-192.png?v=4.11" alt="暖灯" class="welcome-owl-img" />
+
+        <div class="home-hd-right">
+          <!-- 2×2 极简宫格（统一暖系护眼配色，告别刺眼红） -->
+          <section class="home-tile-grid" id="homeTileGrid"></section>
+
+          <!-- 公共题库按需领取安静引导条（仅当还有未领取的公共库时轻柔显示） -->
+          <section class="public-hint-strip" id="homePublicStrip" style="display:none" onclick="App.openPublicBanksSheet()">
+            <span id="homePublicStripTxt">公共题库有 4 科热门真题可按需领取</span>
+            <span class="public-hint-go">去看看 ›</span>
+          </section>
+
+          <!-- 云同步实时状态卡（绑定同步口令后在平板横屏及首页轻柔展示） -->
+          <section class="home-sync-strip" id="homeSyncStrip" style="display:none" onclick="App.openCloudSyncSheet()">
+            <div class="home-sync-strip-l">
+              <strong id="homeSyncStripTitle">☁️ 手机 &amp; 平板云同步已开启</strong>
+              <span id="homeSyncStripSub">进度与题库自动双向合并</span>
+            </div>
+            <span class="public-hint-go" id="homeSyncStripBadge">已同步 ›</span>
+          </section>
         </div>
-      </section>
-
-      <!-- 今日学习状态主卡（动态渲染：有题库显示刷题卡 / 空题库显示引导卡） -->
-      <section id="homeHeroHost"></section>
-
-      <!-- 2×2 极简宫格（统一暖系护眼配色，告别刺眼红） -->
-      <section class="home-tile-grid" id="homeTileGrid"></section>
-
-      <!-- 公共题库按需领取安静引导条（仅当还有未领取的公共库时轻柔显示） -->
-      <section class="public-hint-strip" id="homePublicStrip" style="display:none" onclick="App.openPublicBanksSheet()">
-        <span id="homePublicStripTxt">公共题库有 4 科热门真题可按需领取</span>
-        <span class="public-hint-go">去看看 ›</span>
-      </section>
+      </div>
     </main>
 
     <!-- Tab 2：题库（题库方案 1：极致瘦身我的题库 + 公共库按需领取） -->
@@ -111,99 +126,112 @@
         <h1 class="shell-title">我的</h1>
       </header>
 
-      <div class="me-group-lbl">AI 与刷题偏好</div>
-      <section class="me-card">
-        <button class="me-row" onclick="App.openAICfgModal()">
-          <span class="me-row-l"><strong>AI 接口配置</strong><small>千问 / DeepSeek / 自定义 Key（仅存本机）</small></span>
-          <span class="me-row-r"><span class="me-val" id="meAIStatus">未配置</span> ›</span>
-        </button>
-        <div class="me-row no-tap">
-          <span class="me-row-l"><strong>AI 讲题风格</strong><small>决定 4 格精讲与老师追问的口吻</small></span>
-          <select class="me-select" id="meStyleSel" onchange="App.setTutorStyle(this.value)">
-            <option value="killer">⚡ 秒杀派</option>
-            <option value="humor">🤣 段子派</option>
-            <option value="logic">📐 逻辑派</option>
-          </select>
+      <div class="me-hd-grid">
+        <div class="me-hd-col">
+          <div class="me-group-lbl">AI 与刷题偏好</div>
+          <section class="me-card">
+            <button class="me-row" onclick="App.openAICfgModal()">
+              <span class="me-row-l"><strong>AI 接口配置</strong><small>千问 / DeepSeek / 自定义 Key（仅存本机）</small></span>
+              <span class="me-row-r"><span class="me-val" id="meAIStatus">未配置</span> ›</span>
+            </button>
+            <div class="me-row no-tap">
+              <span class="me-row-l"><strong>AI 讲题风格</strong><small>决定 4 格精讲与老师追问的口吻</small></span>
+              <select class="me-select" id="meStyleSel" onchange="App.setTutorStyle(this.value)">
+                <option value="killer">⚡ 秒杀派</option>
+                <option value="humor">🤣 段子派</option>
+                <option value="logic">📐 逻辑派</option>
+              </select>
+            </div>
+            <div class="me-row no-tap">
+              <span class="me-row-l"><strong>边刷边后台预讲下 2 题</strong><small>已配 Key 时切下一题 0 秒瞬出 4 格精讲</small></span>
+              <button class="shell-chip" id="mePrefetchBtn" onclick="App.toggleAutoPrefetch()">已关闭</button>
+            </div>
+            <div class="me-row no-tap">
+              <span class="me-row-l"><strong>护眼主题</strong></span>
+              <div class="me-seg">
+                <button class="me-seg-btn" id="meThWarm" onclick="App.setTheme('warm')">暖纸</button>
+                <button class="me-seg-btn" id="meThGreen" onclick="App.setTheme('green')">柔绿</button>
+                <button class="me-seg-btn" id="meThDark" onclick="App.setTheme('dark')">夜间</button>
+              </div>
+            </div>
+            <div class="me-row no-tap">
+              <span class="me-row-l"><strong>题面字号</strong></span>
+              <div class="me-seg">
+                <button class="me-seg-btn" onclick="App.setExactFont(15)">小</button>
+                <button class="me-seg-btn" onclick="App.setExactFont(17)">标准</button>
+                <button class="me-seg-btn" onclick="App.setExactFont(19)">大</button>
+              </div>
+            </div>
+            <button class="me-row" onclick="App.openExamDateSheet()">
+              <span class="me-row-l"><strong>期末考试倒计时</strong><small>在首页显示剩余天数提醒</small></span>
+              <span class="me-row-r"><span class="me-val" id="meExamDateVal">未设置</span> ›</span>
+            </button>
+          </section>
         </div>
-        <div class="me-row no-tap">
-          <span class="me-row-l"><strong>边刷边后台预讲下 2 题</strong><small>已配 Key 时切下一题 0 秒瞬出 4 格精讲</small></span>
-          <button class="shell-chip" id="mePrefetchBtn" onclick="App.toggleAutoPrefetch()">已关闭</button>
-        </div>
-        <div class="me-row no-tap">
-          <span class="me-row-l"><strong>护眼主题</strong></span>
-          <div class="me-seg">
-            <button class="me-seg-btn" id="meThWarm" onclick="App.setTheme('warm')">暖纸</button>
-            <button class="me-seg-btn" id="meThGreen" onclick="App.setTheme('green')">柔绿</button>
-            <button class="me-seg-btn" id="meThDark" onclick="App.setTheme('dark')">夜间</button>
-          </div>
-        </div>
-        <div class="me-row no-tap">
-          <span class="me-row-l"><strong>题面字号</strong></span>
-          <div class="me-seg">
-            <button class="me-seg-btn" onclick="App.setExactFont(15)">小</button>
-            <button class="me-seg-btn" onclick="App.setExactFont(17)">标准</button>
-            <button class="me-seg-btn" onclick="App.setExactFont(19)">大</button>
-          </div>
-        </div>
-        <button class="me-row" onclick="App.openExamDateSheet()">
-          <span class="me-row-l"><strong>期末考试倒计时</strong><small>在首页显示剩余天数提醒</small></span>
-          <span class="me-row-r"><span class="me-val" id="meExamDateVal">未设置</span> ›</span>
-        </button>
-      </section>
 
-      <div class="me-group-lbl">数据安全与更新</div>
-      <section class="me-card">
-        <button class="me-row" onclick="App.openCloudSyncSheet()">
-          <span class="me-row-l"><strong>☁️ 多设备云同步</strong><small id="meSyncSub">手机与平板无缝同步题库、错题与刷题进度</small></span>
-          <span class="me-row-r"><span class="me-val" id="meSyncVal">未开启</span> ›</span>
-        </button>
-        <button class="me-row" onclick="App.openBackupSheet()">
-          <span class="me-row-l"><strong>备份 / 恢复全部数据</strong><small>打包题库、错题与进度防丢，换手机 3 秒迁移</small></span>
-          <span class="me-row-r"><span class="me-val" id="meBackupMeta">一键备份</span> ›</span>
-        </button>
-        <button class="me-row" onclick="App.checkAppUpdate(true)">
-          <span class="me-row-l"><strong>检查更新</strong><small id="meUpdateSub">支持自动热更新，无需重装 App，题库永不丢失</small></span>
-          <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.11</span> ›</span>
-        </button>
-      </section>
+        <div class="me-hd-col">
+          <div class="me-group-lbl">数据安全与更新</div>
+          <section class="me-card">
+            <button class="me-row" onclick="App.openCloudSyncSheet()">
+              <span class="me-row-l"><strong>☁️ 多设备云同步</strong><small id="meSyncSub">手机与平板无缝同步题库、错题与刷题进度</small></span>
+              <span class="me-row-r"><span class="me-val" id="meSyncVal">未开启</span> ›</span>
+            </button>
+            <button class="me-row" onclick="App.openBackupSheet()">
+              <span class="me-row-l"><strong>备份 / 恢复全部数据</strong><small>打包题库、错题与进度防丢，换手机 3 秒迁移</small></span>
+              <span class="me-row-r"><span class="me-val" id="meBackupMeta">一键备份</span> ›</span>
+            </button>
+            <button class="me-row" onclick="App.checkAppUpdate(true)">
+              <span class="me-row-l"><strong>检查更新</strong><small id="meUpdateSub">支持自动热更新，无需重装 App，题库永不丢失</small></span>
+              <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.11</span> ›</span>
+            </button>
+          </section>
 
-      <div class="me-group-lbl">题库与工具</div>
-      <section class="me-card">
-        <button class="me-row" onclick="App.openPublicBanksSheet()">
-          <span class="me-row-l"><strong>公共题库中心</strong><small>按需领取热门期末题库</small></span>
-          <span class="me-row-r"><span class="me-val" id="mePubCnt">查看</span> ›</span>
-        </button>
-        <button class="me-row" onclick="AppExporter.downloadExcelTemplate()">
-          <span class="me-row-l"><strong>下载标准 Excel 导题模板</strong><small>含单选/多选/判断/填空/简答示例</small></span>
-          <span class="me-row-r">›</span>
-        </button>
-        <button class="me-row" onclick="App.triggerPWAInstall()">
-          <span class="me-row-l"><strong>分享网址 / 下载安卓 App</strong><small>把刷题工具发给室友一起冲刺</small></span>
-          <span class="me-row-r">›</span>
-        </button>
-      </section>
+          <div class="me-group-lbl">题库与工具</div>
+          <section class="me-card">
+            <button class="me-row" onclick="App.openPublicBanksSheet()">
+              <span class="me-row-l"><strong>公共题库中心</strong><small>按需领取热门期末题库</small></span>
+              <span class="me-row-r"><span class="me-val" id="mePubCnt">查看</span> ›</span>
+            </button>
+            <button class="me-row" onclick="AppExporter.downloadExcelTemplate()">
+              <span class="me-row-l"><strong>下载标准 Excel 导题模板</strong><small>含单选/多选/判断/填空/简答示例</small></span>
+              <span class="me-row-r">›</span>
+            </button>
+            <button class="me-row" onclick="App.triggerPWAInstall()">
+              <span class="me-row-l"><strong>分享网址 / 下载安卓 App</strong><small>把刷题工具发给室友一起冲刺</small></span>
+              <span class="me-row-r">›</span>
+            </button>
+          </section>
+        </div>
+      </div>
 
       <div class="me-footer-note" id="meFooterNote">暖灯 v4.11 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
     </main>
 
-    <!-- 底部固定 4-Tab 原生导航栏（极简统一线条 SVG 图标） -->
+    <!-- 底部固定 4-Tab 原生导航栏（平板横屏 ≥900px 自动转为左侧独立 HD 导航栏） -->
     <nav class="app-bottom-nav" id="appBottomNav" aria-label="主导航">
-      <button class="bnav-btn active" id="bnavHome" onclick="App.switchMainTab('home')">
-        <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
-        <span>首页</span>
-      </button>
-      <button class="bnav-btn" id="bnavBanks" onclick="App.switchMainTab('banks')">
-        <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-        <span>题库</span>
-      </button>
-      <button class="bnav-btn" id="bnavCards" onclick="App.switchMainTab('cards')">
-        <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-        <span>闪卡</span>
-      </button>
-      <button class="bnav-btn" id="bnavMe" onclick="App.switchMainTab('me')">
-        <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
-        <span>我的</span>
-      </button>
+      <div class="rail-brand" onclick="App.switchMainTab('home')" title="暖灯">
+        <img src="icons/icon-192.png?v=4.11" alt="暖灯" class="rail-brand-owl" />
+        <span class="rail-brand-name">暖灯</span>
+      </div>
+      <div class="bnav-items">
+        <button class="bnav-btn active" id="bnavHome" onclick="App.switchMainTab('home')">
+          <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+          <span>首页</span>
+        </button>
+        <button class="bnav-btn" id="bnavBanks" onclick="App.switchMainTab('banks')">
+          <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>题库</span>
+        </button>
+        <button class="bnav-btn" id="bnavCards" onclick="App.switchMainTab('cards')">
+          <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+          <span>闪卡</span>
+        </button>
+        <button class="bnav-btn" id="bnavMe" onclick="App.switchMainTab('me')">
+          <svg class="bnav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+          <span>我的</span>
+        </button>
+      </div>
+      <button class="rail-theme-btn" id="railThemeBtn" onclick="App.cycleTheme()" title="切换护眼主题">暖纸</button>
     </nav>
   </div>
 
@@ -315,7 +343,10 @@
   <!-- 视图 3：100% 纯净沉浸刷题页（无边框纸张感，眼里只有题目与选项） -->
   <main class="pure-quiz-shell" id="viewQuizPure" style="display:none">
     <header class="pure-topbar">
-      <button class="pure-icon-btn" onclick="App.exitPureQuiz()" aria-label="返回科目大厅" title="返回科目大厅">‹</button>
+      <div class="pure-top-left">
+        <button class="pure-icon-btn" onclick="App.exitPureQuiz()" aria-label="返回科目大厅" title="返回科目大厅">‹</button>
+        <span class="pure-bank-name" id="pureBankName"></span>
+      </div>
       <div class="pure-counter" id="pureCounter">1 / 10</div>
       <div class="pure-top-right">
         <button class="pure-icon-btn" id="pureStarBtn" onclick="App.toggleCurrentStar()" aria-label="收藏本题" title="收藏/标难">☆</button>
