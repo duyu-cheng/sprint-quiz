@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.11",
-  "webVersionCode": 51,
+  "webVersion": "4.12",
+  "webVersionCode": 52,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 极速 0.4 秒多设备云同步：打开 App 150ms 即拉取最新进度，切回前台 >5s 自动拉取并实时刷新页面，答题 2.5s 自动上传且锁屏/切后台自动抢传。\n2. 切换至自有官方域名 api.nuandeng.top/ota/ 零缓存热更新通道，任意宿舍 WiFi/5G 均可 0.3 秒直连检出新版。",
+  "changelog": "1. 重磅升级「平板 HD 专属自适应」：横屏自动切换左侧独立猫头鹰导航栏（零遮挡）+ 首页/题库/我的双栏排布 + 刷题页答完自动展开「左题右解」分栏，看题看 AI 精讲无需上下翻滚！\n2. 平板竖屏升级居中精致画布 + 悬浮圆角胶囊导航，手机端保持原汁原味手感。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "5ac3f8859a0e47e1025f7e37b353591988d546f2771d27e2a7b382412e5c9025",
-      "size": 51523
+      "sha256": "f2177deb322ee3b7829f421af56968c2c46420f9dd7f2971e5ee0faaffb7ad71",
+      "size": 53330
     },
     {
       "path": "manifest.webmanifest",
@@ -19,8 +19,8 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "537fb60d0bc0e1c11bd5ea38c72fbfb15c5a615f9fd09d16b0710e4f75d6892a",
-      "size": 75023
+      "sha256": "e899b6c14ff3921b7a10e9c4443a61c89f99c788888e0a3e48f3a93c6091865b",
+      "size": 82284
     },
     {
       "path": "js/store.js",
@@ -49,8 +49,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "c62ef10a5d756ec55a0385eae7ec755c546f3a6ee88fda94c6b5904df3ecb265",
-      "size": 183740
+      "sha256": "393ff6530eccf9d4a93acac91e3129b9f72994bcb850b3c635f60742d2610a8a",
+      "size": 184951
     },
     {
       "path": "banks/manifest.json",

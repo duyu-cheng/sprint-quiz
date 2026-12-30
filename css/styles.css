@@ -2999,7 +2999,7 @@ body.in-pure-quiz .sub-topbar {
 /* ========================================================
    v4.3 全局防撑爆铁笼 + 原生底部抽屉弹窗 + AI 极简两步卡
    ======================================================== */
-.wrap, .app-shell, .hub-hero-card, .home-hero-card, .welcome-card, .slim-bank-card, .card, .pure-q-wrap {
+.hub-hero-card, .home-hero-card, .welcome-card, .slim-bank-card, .card {
   max-width: 100%;
 }
 .hub-title, .cur-bank-name, .slim-bank-name, .sub-topbar-title, .pub-row-title,
@@ -3397,4 +3397,346 @@ body.in-pure-quiz .sub-topbar {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+/* ========================================================
+   v4.12 方案 A · 平板竖屏 & 横屏 HD 专属自适应布局（零影响手机端）
+   ======================================================== */
+.home-hd-grid,
+.home-hd-left,
+.home-hd-right,
+.me-hd-grid,
+.me-hd-col {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  min-width: 0;
+}
+
+.rail-brand,
+.rail-theme-btn,
+.pure-bank-name {
+  display: none;
+}
+.bnav-items {
+  display: contents;
+}
+.pure-top-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.home-sync-strip {
+  background: var(--primary-soft);
+  border: 1px solid rgba(45, 106, 79, 0.22);
+  border-radius: 18px;
+  padding: 12px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  transition: transform 0.14s, border-color 0.14s;
+}
+.home-sync-strip:hover {
+  border-color: var(--primary);
+}
+.home-sync-strip-l {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.home-sync-strip-l strong {
+  font-size: 0.86rem;
+  color: var(--primary);
+}
+.home-sync-strip-l span {
+  font-size: 0.76rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- 平板竖屏 (640px ~ 899px)：居中精致画布 + 底部悬浮胶囊导航（彻底告别左右断层） --- */
+@media (min-width: 640px) and (max-width: 899px) {
+  .app-shell {
+    max-width: 700px;
+    padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+  }
+  .shell-page {
+    padding: 18px 20px 14px;
+    gap: 15px;
+  }
+  .app-bottom-nav {
+    max-width: 460px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    padding: 7px 10px;
+    box-shadow: 0 10px 30px rgba(44, 42, 37, 0.11);
+  }
+  .pure-q-wrap {
+    max-width: 700px;
+    margin: 12px auto 28px;
+  }
+  .pure-topbar {
+    max-width: 740px;
+    margin: 0 auto;
+    width: 100%;
+  }
+  .sheet-backdrop {
+    align-items: center;
+    padding: 20px;
+  }
+  .sheet-panel {
+    max-width: 520px;
+    border-radius: 24px;
+  }
+}
+
+/* --- 平板横屏 / 桌面 HD (>= 900px)：左侧独立导航栏 + 首页双栏仪表盘 + 刷题左题右解 --- */
+@media (min-width: 900px) {
+  /* 左侧固定垂直导航栏（彻底不挡任何底部内容） */
+  .app-bottom-nav {
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 88px;
+    max-width: 88px;
+    transform: none;
+    border-top: none;
+    border-right: 1px solid var(--border);
+    padding: 20px 10px 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0;
+  }
+  .rail-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    margin-bottom: 24px;
+    user-select: none;
+  }
+  .rail-brand-owl {
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: #fff;
+    padding: 2px;
+    object-fit: cover;
+    box-shadow: 0 4px 12px rgba(44, 42, 37, 0.06);
+  }
+  .rail-brand-name {
+    font-size: 0.82rem;
+    font-weight: 800;
+    color: var(--text);
+    letter-spacing: 0.04em;
+  }
+  .bnav-items {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: 10px;
+  }
+  .bnav-btn {
+    width: 100%;
+    padding: 11px 6px;
+    border-radius: 16px;
+    gap: 5px;
+    font-size: 0.76rem;
+  }
+  .bnav-svg {
+    width: 22px;
+    height: 22px;
+  }
+  .rail-theme-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: auto;
+    width: 62px;
+    height: 36px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: border-color 0.14s, color 0.14s;
+  }
+  .rail-theme-btn:hover {
+    border-color: var(--primary);
+    color: var(--primary);
+  }
+
+  /* 主壳右移让出左侧 88px 导航栏 */
+  .app-shell {
+    margin-left: 88px;
+    width: calc(100% - 88px);
+    max-width: none;
+    padding-bottom: 36px;
+  }
+  .shell-page {
+    max-width: 1080px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 26px 32px 36px;
+    gap: 18px;
+  }
+  .shell-title {
+    font-size: 1.72rem;
+  }
+  /* 横屏侧栏已有主题切换，隐藏首页右上角重复主题按钮，保留 + 导题 更清爽 */
+  #tabHome #homeThemeBtn {
+    display: none;
+  }
+
+  /* 首页左右平衡双栏仪表盘 */
+  .home-hd-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+  }
+  .home-hd-left,
+  .home-hd-right {
+    gap: 16px;
+  }
+  .welcome-card {
+    padding: 20px 24px;
+  }
+  .welcome-title {
+    font-size: 1.38rem;
+  }
+  .welcome-owl-img {
+    width: 66px;
+    height: 66px;
+  }
+  .home-hero-card {
+    padding: 20px 22px;
+  }
+  .home-tile {
+    padding: 18px 18px;
+    min-height: 124px;
+  }
+
+  /* 题库列表 & 我的设置页双栏排布 */
+  .slim-bank-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .me-hd-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px;
+    align-items: start;
+  }
+  .me-hd-col {
+    gap: 10px;
+  }
+  #tabCards #tabCardsBody {
+    max-width: 780px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  /* 科目大厅 HD 宽屏居中 + 章节双栏 */
+  .sub-topbar {
+    max-width: 1020px;
+    padding: 0 24px;
+  }
+  #viewHub.wrap.narrow {
+    max-width: 1020px;
+    padding: 18px 24px 40px;
+  }
+  .hub-chap-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  /* 刷题页 HD：未答题居中卡片，选完答案自动展开「左题右解」双栏 */
+  .pure-topbar {
+    max-width: 1220px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 8px 28px;
+  }
+  .pure-bank-name {
+    display: inline-block;
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: var(--text);
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pure-stage {
+    max-width: 1220px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 20px 28px 36px;
+  }
+  .pure-q-wrap {
+    max-width: 740px;
+    margin: 6px auto 24px;
+    transition: max-width 0.2s ease;
+  }
+  .pure-q-main {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    padding: 24px 28px 26px;
+    box-shadow: var(--shadow);
+  }
+  .pure-q-wrap.has-exp {
+    max-width: 1180px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+    gap: 22px;
+    align-items: start;
+  }
+  .pure-q-side {
+    position: sticky;
+    top: 72px;
+    max-height: calc(100dvh - 100px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .pure-q-side .pure-explain {
+    margin-top: 0;
+    border-radius: 24px;
+    padding: 22px 24px;
+    box-shadow: var(--shadow);
+  }
+  .pure-q-wrap .jump-grid {
+    grid-column: 1 / -1;
+  }
+
+  /* 平板弹窗与底部抽屉改为居中精致浮卡 */
+  .sheet-backdrop {
+    align-items: center;
+    padding: 24px;
+  }
+  .sheet-panel {
+    max-width: 540px;
+    border-radius: 24px;
+  }
+  .sheet-panel.tutor-panel {
+    max-width: 620px;
+    height: min(82dvh, 680px);
+  }
 }

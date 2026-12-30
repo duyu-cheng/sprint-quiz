@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.11";
-  const APP_WEB_VERSION_CODE = 51;
+  const APP_WEB_VERSION = "4.12";
+  const APP_WEB_VERSION_CODE = 52;
   const DEFAULT_APK_URL = "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
@@ -139,6 +139,8 @@
     const themeNames = { warm: "暖纸", green: "柔绿", dark: "夜间" };
     const hBtn = document.getElementById("homeThemeBtn");
     if (hBtn) hBtn.textContent = themeNames[t] || "暖纸";
+    const rBtn = document.getElementById("railThemeBtn");
+    if (rBtn) rBtn.textContent = themeNames[t] || "暖纸";
     const metaTheme = document.getElementById("metaThemeColor");
     if (metaTheme) {
       const colorMap = { warm: "#F5F0E6", green: "#E7F0E7", dark: "#16181D" };
@@ -702,33 +704,42 @@
     const cfg = snap || CloudSync.getConfig();
     const valEl = document.getElementById("meSyncVal");
     const subEl = document.getElementById("meSyncSub");
+    const strip = document.getElementById("homeSyncStrip");
+    const stripSub = document.getElementById("homeSyncStripSub");
+    const stripBadge = document.getElementById("homeSyncStripBadge");
     if (!valEl) return;
     if (!CloudSync.isBound()) {
       valEl.textContent = "未开启";
       valEl.style.color = "";
       if (subEl) subEl.textContent = "手机与平板无缝同步题库、错题与刷题进度";
+      if (strip) strip.style.display = "none";
       return;
     }
+    if (strip) strip.style.display = "";
     if (CloudSync.isSyncing()) {
       valEl.textContent = "同步中...";
       valEl.style.color = "var(--primary)";
       if (subEl && snap && snap.step) subEl.textContent = snap.step;
+      if (stripBadge) stripBadge.textContent = "同步中...";
       return;
     }
     if (cfg.lastError) {
       valEl.textContent = "待重试";
       valEl.style.color = "var(--accent)";
       if (subEl) subEl.textContent = "上次同步未连上云端，不影响离线刷题";
+      if (stripSub) stripSub.textContent = "上次同步未连上云端，点此重试";
+      if (stripBadge) stripBadge.textContent = "待重试 ›";
       return;
     }
     valEl.textContent = cfg.lastSyncAt ? `已同步 · ${formatSyncRelativeTime(cfg.lastSyncAt)}` : "已绑定";
     valEl.style.color = "var(--primary)";
-    if (subEl) {
-      const sum = cfg.lastSummary;
-      subEl.textContent = sum
-        ? `云端已守护 ${sum.bankCount || 0} 个题库 · ${sum.totalMergedAnswers || 0} 条做题记录`
-        : "已开启专属口令同步，切设备自动合并最新进度";
-    }
+    const sum = cfg.lastSummary;
+    const detailTxt = sum
+      ? `${sum.bankCount || 0} 个题库 · ${sum.totalMergedAnswers || 0} 条进度已实时对齐`
+      : "已开启专属口令同步，切设备自动合并最新进度";
+    if (subEl) subEl.textContent = sum ? `云端已守护 ${sum.bankCount || 0} 个题库 · ${sum.totalMergedAnswers || 0} 条做题记录` : detailTxt;
+    if (stripSub) stripSub.textContent = detailTxt;
+    if (stripBadge) stripBadge.textContent = cfg.lastSyncAt ? `${formatSyncRelativeTime(cfg.lastSyncAt)} ›` : "去同步 ›";
   }
 
   function openCloudSyncSheet() {
@@ -2102,21 +2113,25 @@
 
     const typeTxt = q.typeLabel || Parser.TYPE_LABELS[q.type] || "题目";
     const metaRight = [reciteMode ? "背题模式" : "", q.warn ? "有争议提醒" : ""].filter(Boolean).join(" · ");
+    const bankNameEl = document.getElementById("pureBankName");
+    if (bankNameEl && currentBank) bankNameEl.textContent = currentBank.name || "";
 
-    host.innerHTML = `<div class="pure-q-wrap">
-      <div class="pure-q-meta">
-        <span>${esc(typeTxt)} · ${esc(q.chapter)}</span>
-        ${metaRight ? `<span style="color:var(--accent)">${esc(metaRight)}</span>` : ""}
+    host.innerHTML = `<div class="pure-q-wrap ${revealed ? "has-exp" : ""}">
+      <div class="pure-q-main">
+        <div class="pure-q-meta">
+          <span>${esc(typeTxt)} · ${esc(q.chapter)}</span>
+          ${metaRight ? `<span style="color:var(--accent)">${esc(metaRight)}</span>` : ""}
+        </div>
+        ${sharedHtml}
+        <h2 class="pure-q-stem">${esc(q.stem)}</h2>
+        ${q.qImg ? `<div class="q-img-wrap"><img class="q-img" src="${esc(q.qImg)}" alt="试题配图" loading="lazy" onclick="App.openImgLightbox('${esc(q.qImg)}')" /></div>` : ""}
+        ${bodyHtml}
+        <div class="pure-nav">
+          <button class="pure-nav-btn" onclick="App.move(-1)" ${curIdx === 0 ? "disabled" : ""}>上一题</button>
+          <button class="pure-nav-btn primary" onclick="App.move(1)" ${curIdx === filtered.length - 1 ? "disabled" : ""}>${curIdx === filtered.length - 1 ? "已到最后一题" : "下一题"}</button>
+        </div>
       </div>
-      ${sharedHtml}
-      <h2 class="pure-q-stem">${esc(q.stem)}</h2>
-      ${q.qImg ? `<div class="q-img-wrap"><img class="q-img" src="${esc(q.qImg)}" alt="试题配图" loading="lazy" onclick="App.openImgLightbox('${esc(q.qImg)}')" /></div>` : ""}
-      ${bodyHtml}
-      <div class="pure-nav">
-        <button class="pure-nav-btn" onclick="App.move(-1)" ${curIdx === 0 ? "disabled" : ""}>上一题</button>
-        <button class="pure-nav-btn primary" onclick="App.move(1)" ${curIdx === filtered.length - 1 ? "disabled" : ""}>${curIdx === filtered.length - 1 ? "已到最后一题" : "下一题"}</button>
-      </div>
-      ${expHtml}
+      ${revealed ? `<div class="pure-q-side">${expHtml}</div>` : ""}
       ${jumpHtml}
     </div>`;
     if (prefs.autoPrefetch) prefetchUpcomingQuestions();
