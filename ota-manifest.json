@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.9",
-  "webVersionCode": 49,
+  "webVersion": "4.10",
+  "webVersionCode": 50,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 35,
   "latestApkVersionName": "3.1.4",
   "apkDownloadUrl": "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 重磅上线「☁️ 多设备云同步」：在「我的」里生成专属同步口令，手机与安卓平板输入同一口令即可自动双向同步题库、错题本、收藏、闪卡与刷题进度（按时间智能合并，AI Key 仅存本机绝不上传）。\n2. 进度与题库分层同步：平时刷题仅传几 KB 进度秒级同步，大题库仅在变更时传输。",
+  "changelog": "1. 修复多设备云同步完成后的界面刷新提示（不再弹出 renderShellTab 错误），同步后首页/题库/我的统计即时刷新。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "98701f71ddb7afc4e76185a3d54d575f721f9e245f332663f12962088bcd7244",
-      "size": 51511
+      "sha256": "2796bfede5df54a7a11526c83f2fa9275fe7039512693322ec329bd41669fb9c",
+      "size": 51523
     },
     {
       "path": "manifest.webmanifest",
@@ -49,8 +49,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "92bb2f43be2d19f86b9b37bcf23ccc84111b119d4463578566114d9312452b49",
-      "size": 183260
+      "sha256": "ed1c133680c20506b88ba5e09b37b6a253f3d744aba56565b9b133f35ad01aed",
+      "size": 183296
     },
     {
       "path": "banks/manifest.json",

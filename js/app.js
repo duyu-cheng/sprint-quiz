@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.9";
-  const APP_WEB_VERSION_CODE = 49;
+  const APP_WEB_VERSION = "4.10";
+  const APP_WEB_VERSION_CODE = 50;
   const DEFAULT_APK_URL = "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/ota-manifest.json",
@@ -610,6 +610,7 @@
     const bkMeta = document.getElementById("meBackupMeta");
     if (bkMeta) bkMeta.textContent = sum.bankCount ? `${sum.bankCount} 科 · ${sum.totalDone} 记录` : "一键备份";
     refreshVersionBadges();
+    refreshCloudSyncBadge();
   }
 
   function getNativeAppInfo() {
@@ -873,9 +874,9 @@
         await goHome();
       }
     }
-    const inShell = document.getElementById("viewShell")?.style.display !== "none";
-    if (inShell) {
-      await renderShellTab(mainTab);
+    const inHomeShell = document.getElementById("viewHome")?.style.display !== "none";
+    if (inHomeShell) {
+      await switchMainTab(mainTab);
     }
   }
 
