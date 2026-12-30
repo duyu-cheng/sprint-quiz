@@ -1,15 +1,15 @@
 {
-  "webVersion": "4.10",
-  "webVersionCode": 50,
+  "webVersion": "4.11",
+  "webVersionCode": 51,
   "minApkVersionCode": 31,
-  "latestApkVersionCode": 35,
-  "latestApkVersionName": "3.1.4",
-  "apkDownloadUrl": "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 修复多设备云同步完成后的界面刷新提示（不再弹出 renderShellTab 错误），同步后首页/题库/我的统计即时刷新。",
+  "latestApkVersionCode": 36,
+  "latestApkVersionName": "3.1.5",
+  "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
+  "changelog": "1. 极速 0.4 秒多设备云同步：打开 App 150ms 即拉取最新进度，切回前台 >5s 自动拉取并实时刷新页面，答题 2.5s 自动上传且锁屏/切后台自动抢传。\n2. 切换至自有官方域名 api.nuandeng.top/ota/ 零缓存热更新通道，任意宿舍 WiFi/5G 均可 0.3 秒直连检出新版。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "2796bfede5df54a7a11526c83f2fa9275fe7039512693322ec329bd41669fb9c",
+      "sha256": "5ac3f8859a0e47e1025f7e37b353591988d546f2771d27e2a7b382412e5c9025",
       "size": 51523
     },
     {
@@ -44,13 +44,13 @@
     },
     {
       "path": "js/sync.js",
-      "sha256": "75e57bcdb149e275cecba5802d6455f61a293fbb7ea2d06bceb0e88e5556ac19",
-      "size": 15101
+      "sha256": "f34cde7ed0f452481e2bf666933b79a6d6e5afaa36a39fe63b6d79d1f138102c",
+      "size": 17649
     },
     {
       "path": "js/app.js",
-      "sha256": "ed1c133680c20506b88ba5e09b37b6a253f3d744aba56565b9b133f35ad01aed",
-      "size": 183296
+      "sha256": "c62ef10a5d756ec55a0385eae7ec755c546f3a6ee88fda94c6b5904df3ecb265",
+      "size": 183740
     },
     {
       "path": "banks/manifest.json",

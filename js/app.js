@@ -10,10 +10,11 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.10";
-  const APP_WEB_VERSION_CODE = 50;
-  const DEFAULT_APK_URL = "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
+  const APP_WEB_VERSION = "4.11";
+  const APP_WEB_VERSION_CODE = 51;
+  const DEFAULT_APK_URL = "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
+    "https://api.nuandeng.top/ota/ota-manifest.json",
     "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/ota-manifest.json",
     "https://gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/ota-manifest.json",
     "https://ghproxy.net/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/ota-manifest.json",
@@ -880,14 +881,14 @@
     }
   }
 
-  async function runCloudSyncNow(manual) {
+  async function runCloudSyncNow(manual, reason) {
     if (!CloudSync || !CloudSync.isBound()) {
       if (manual) openCloudSyncSheet();
       return;
     }
     try {
       const res = await CloudSync.syncNow({
-        reason: manual ? "manual" : "auto",
+        reason: reason || (manual ? "manual" : "auto"),
         onProgress: (step) => {
           if (document.getElementById("sheetCloudSync")?.classList.contains("open")) {
             renderCloudSyncSheet(step);
@@ -4174,9 +4175,19 @@ D. 芽孢
     refreshCloudSyncBadge();
     if (CloudSync) {
       CloudSync.onStatusChange((snap) => refreshCloudSyncBadge(snap));
+      CloudSync.onSynced(async (ev) => {
+        if (ev && ev.localChanged) {
+          await refreshUIAfterCloudSync();
+          refreshCloudSyncBadge();
+          if (ev.stage === "done" && (ev.reason === "resume" || ev.reason === "boot")) {
+            toast("☁️ 已同步最新刷题进度", 1800);
+          }
+        }
+      });
       global.__onLocalDataChanged = (kind) => CloudSync.scheduleAutoSync(kind);
       if (CloudSync.isBound() && CloudSync.getConfig().autoSync) {
-        setTimeout(() => runCloudSyncNow(false), 3200);
+        // 首屏渲染完毕后 150ms 立刻静默拉取最新进度，打开即见
+        setTimeout(() => runCloudSyncNow(false, "boot"), 150);
       }
     }
     // 通知安卓原生 OTA 看门狗：当前版本首屏渲染健康，绝不触发回滚

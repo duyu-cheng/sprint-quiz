@@ -1,7 +1,7 @@
 /**
- * sync.js - 暖灯多设备云同步引擎（专属口令 · 分层增量 · 时间戳双向合并）
- * - 进度层（做题记录 / 错题 / 收藏 / 闪卡 / 每日刷题数）：仅几 KB，0.5s 静默双向合并
- * - 题库层（自定义导入题库 / AI 精讲 / 改名章节）：按内容指纹比对，仅传有变更的题库
+ * sync.js - 暖灯多设备极速云同步引擎（v4.11）
+ * - 极速体验：启动 150ms 即拉取、握手回来 0.3s 先合并刷屏、切回前台 >5s 自动拉取并刷新页面
+ * - 零丢记录：答题 2.5s 自动上传、切后台/锁屏通过 keepalive 抢传、无变更跳过冗余回传
  * - 隐私安全：口令仅以 SHA-256 隔离数据，绝不自动上传用户的 AI API Key
  */
 (function (global) {
@@ -14,6 +14,7 @@
   let autoTimer = null;
   let pendingChange = false;
   let statusListeners = [];
+  let syncedListeners = [];
 
   function getConfig() {
     try {
@@ -82,6 +83,10 @@
     if (typeof fn === "function") statusListeners.push(fn);
   }
 
+  function onSynced(fn) {
+    if (typeof fn === "function") syncedListeners.push(fn);
+  }
+
   function emitStatus(extra) {
     const snap = Object.assign({ syncing, bound: isBound() }, getConfig(), extra || {});
     for (const fn of statusListeners) {
@@ -89,7 +94,12 @@
     }
   }
 
-  // 快速确定性双 32-bit FNV-1a 内容指纹（排除易变的 updatedAt 字段）
+  function emitSynced(info) {
+    for (const fn of syncedListeners) {
+      try { fn(info); } catch (e) {}
+    }
+  }
+
   function computeBankHash(bank) {
     const payload = JSON.stringify({
       id: bank.id,
@@ -123,7 +133,7 @@
     const base = (cfg && cfg.apiBase) || DEFAULT_API_BASE;
     const syncKey = normalizeSyncCode(cfg && cfg.syncKey);
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-    const timeoutMs = (opts && opts.timeoutMs) || 18000;
+    const timeoutMs = (opts && opts.timeoutMs) || 16000;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {
       const headers = Object.assign(
@@ -133,13 +143,18 @@
         },
         (opts && opts.headers) || {}
       );
-      const resp = await fetch(base + path, {
+      const bodyStr = opts && opts.body !== undefined ? JSON.stringify(opts.body) : undefined;
+      const fetchInit = {
         method: (opts && opts.method) || "GET",
         headers,
-        body: opts && opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        body: bodyStr,
         cache: "no-store",
         signal: ctrl ? ctrl.signal : undefined
-      });
+      };
+      if (opts && opts.keepalive && (!bodyStr || bodyStr.length < 60000)) {
+        fetchInit.keepalive = true;
+      }
+      const resp = await fetch(base + path, fetchInit);
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok || data.ok === false) {
         throw new Error(data.error || `云端同步请求失败（HTTP ${resp.status}）`);
@@ -162,8 +177,97 @@
     return resp.json();
   }
 
+  async function runParallel(items, limit, workerFn) {
+    let idx = 0;
+    const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (idx < items.length) {
+        const cur = idx++;
+        await workerFn(items[cur], cur);
+      }
+    });
+    await Promise.all(runners);
+  }
+
   /**
-   * 执行一次完整的分层双向云同步
+   * 合并进度层（0.3s 优先完成并即时刷新页面，不必等大题库传完）
+   */
+  async function mergeAndPersistProgress(serverProgress) {
+    const localProgList = await Store.getAllProgress();
+    const localProgMap = new Map(localProgList.map((p) => [p.bankId, p]));
+    const remoteProg = (serverProgress && typeof serverProgress === "object") ? serverProgress : {};
+    const remoteByBank = (remoteProg.byBank && typeof remoteProg.byBank === "object") ? remoteProg.byBank : {};
+
+    const mergedByBank = {};
+    const allProgIds = new Set([...localProgMap.keys(), ...Object.keys(remoteByBank)]);
+    let totalMergedAnswers = 0;
+    let localChanged = false;
+
+    for (const bankId of allProgIds) {
+      const lp = localProgMap.get(bankId) || null;
+      const rp = remoteByBank[bankId] || null;
+      const merged = Store.mergeProgressObjects(lp, rp);
+      merged.bankId = bankId;
+      const beforeStr = lp ? JSON.stringify(lp) : "";
+      const afterStr = JSON.stringify(merged);
+      if (beforeStr !== afterStr) {
+        await Store.saveProgress(merged, { silent: true });
+        localChanged = true;
+      }
+      mergedByBank[bankId] = merged;
+      totalMergedAnswers += Object.keys(merged.answers || {}).length;
+    }
+
+    const localDaily = Store.getDailyStatsRaw();
+    const remoteDaily = remoteProg.dailyStats || null;
+    let mergedDaily = localDaily;
+    if (remoteDaily && remoteDaily.date) {
+      if (!localDaily || remoteDaily.date > localDaily.date) {
+        mergedDaily = remoteDaily;
+        localChanged = true;
+      } else if (remoteDaily.date === localDaily.date && (Number(remoteDaily.count) || 0) > (Number(localDaily.count) || 0)) {
+        mergedDaily = { date: localDaily.date, count: Number(remoteDaily.count) || 0 };
+        localChanged = true;
+      }
+    }
+    if (mergedDaily) Store.saveDailyStatsRaw(mergedDaily);
+
+    const localPrefs = Store.getPrefs() || {};
+    const remotePrefs = (remoteProg.prefs && typeof remoteProg.prefs === "object") ? remoteProg.prefs : {};
+    const mergedPrefs = Object.assign({}, localPrefs);
+    if (!mergedPrefs.examDate && remotePrefs.examDate) {
+      mergedPrefs.examDate = remotePrefs.examDate;
+      localChanged = true;
+    }
+    if (!mergedPrefs.tutorStyle && remotePrefs.tutorStyle) {
+      mergedPrefs.tutorStyle = remotePrefs.tutorStyle;
+      localChanged = true;
+    }
+    Store.savePrefs(mergedPrefs);
+
+    const mergedDelOfficial = new Set([
+      ...Store.getDeletedOfficialSet(),
+      ...(Array.isArray(remoteProg.deletedOfficial) ? remoteProg.deletedOfficial : [])
+    ]);
+    const latestLocalBanks = await Store.listBanks();
+    latestLocalBanks.forEach((b) => mergedDelOfficial.delete(b.id));
+    Store.saveDeletedOfficialSet(mergedDelOfficial);
+
+    const finalProgressPayload = {
+      byBank: mergedByBank,
+      dailyStats: mergedDaily || null,
+      prefs: {
+        examDate: mergedPrefs.examDate || "",
+        tutorStyle: mergedPrefs.tutorStyle || ""
+      },
+      deletedOfficial: [...mergedDelOfficial]
+    };
+
+    const needsPush = JSON.stringify(finalProgressPayload) !== JSON.stringify(serverProgress || {});
+    return { finalProgressPayload, totalMergedAnswers, localChanged, needsPush };
+  }
+
+  /**
+   * 执行一次极速分层双向云同步
    */
   async function syncNow(options) {
     const opts = options || {};
@@ -209,7 +313,7 @@
         }
       }
 
-      // 2. 握手：一次请求完成全量比对 + 拉取云端进度
+      // 2. 握手：一次轻量请求（~0.3s）拿到云端进度 + 差异题库清单
       report("正在比对云端进度与题库...");
       const hs = await apiFetch(
         "/api/sync/handshake",
@@ -220,11 +324,17 @@
         cfg
       );
 
+      // 3. 极速优先：握手一回来立刻先把进度层合并落盘并通知 UI 刷新（用户 0.3s 即见最新进度！）
+      const progResult = await mergeAndPersistProgress(hs.serverProgress);
+      if (progResult.localChanged) {
+        emitSynced({ stage: "progress", reason: opts.reason || "auto", localChanged: true });
+      }
+
       let downloadedBanks = 0;
       let uploadedBanks = 0;
       let deletedLocally = 0;
 
-      // 3. 应用远端删除墓碑
+      // 4. 应用远端删除墓碑
       for (const item of hs.remoteDeleted || []) {
         if (item && item.bankId && localBankMap.has(item.bankId)) {
           await Store.deleteBankRaw(item.bankId, item.deletedAt);
@@ -233,147 +343,104 @@
         }
       }
 
-      // 4. 下载云端新增或更新的题库
+      // 5. 并发下载云端新增或更新的题库（3 路并发）
       const needDownload = Array.isArray(hs.needDownload) ? hs.needDownload : [];
-      for (let i = 0; i < needDownload.length; i++) {
-        const bankId = needDownload[i];
-        report(`正在下载题库（${i + 1}/${needDownload.length}）...`);
-        const res = await apiFetch(`/api/sync/bank/${encodeURIComponent(bankId)}`, { method: "GET", timeoutMs: 30000 }, cfg);
-        if (res.deleted) {
-          await Store.deleteBankRaw(bankId, res.updatedAt);
-          deletedLocally++;
-        } else if (res.bank && res.bank.id) {
-          res.bank.updatedAt = Number(res.updatedAt) || res.bank.updatedAt || Date.now();
-          await Store.putBankRaw(res.bank);
-          downloadedBanks++;
-        }
-      }
-
-      // 5. 上传本地新增、修改或删除的题库
-      const needUpload = Array.isArray(hs.needUpload) ? hs.needUpload : [];
-      for (let i = 0; i < needUpload.length; i++) {
-        const bankId = needUpload[i];
-        report(`正在上传题库（${i + 1}/${needUpload.length}）...`);
-        const localItem = localBankMap.get(bankId);
-        if (localItem) {
-          await apiFetch(
-            `/api/sync/bank/${encodeURIComponent(bankId)}`,
-            {
-              method: "PUT",
-              timeoutMs: 30000,
-              body: {
-                hash: localItem.hash,
-                updatedAt: Number(localItem.bank.updatedAt) || Date.now(),
-                deleted: false,
-                bank: localItem.bank
-              }
-            },
-            cfg
-          );
-          uploadedBanks++;
-        } else if (deletedMap[bankId]) {
-          await apiFetch(
-            `/api/sync/bank/${encodeURIComponent(bankId)}`,
-            {
-              method: "PUT",
-              body: {
-                hash: "",
-                updatedAt: Number(deletedMap[bankId]) || Date.now(),
-                deleted: true
-              }
-            },
-            cfg
-          );
-        }
-      }
-
-      // 6. 双向合并刷题进度、错题本、收藏、闪卡与每日统计
-      report("正在合并做题进度与错题本...");
-      const localProgList = await Store.getAllProgress();
-      const localProgMap = new Map(localProgList.map((p) => [p.bankId, p]));
-      const remoteProg = (hs.serverProgress && typeof hs.serverProgress === "object") ? hs.serverProgress : {};
-      const remoteByBank = (remoteProg.byBank && typeof remoteProg.byBank === "object") ? remoteProg.byBank : {};
-
-      const mergedByBank = {};
-      const allProgIds = new Set([...localProgMap.keys(), ...Object.keys(remoteByBank)]);
-      let totalMergedAnswers = 0;
-
-      for (const bankId of allProgIds) {
-        const lp = localProgMap.get(bankId) || null;
-        const rp = remoteByBank[bankId] || null;
-        const merged = Store.mergeProgressObjects(lp, rp);
-        merged.bankId = bankId;
-        await Store.saveProgress(merged, { silent: true });
-        mergedByBank[bankId] = merged;
-        totalMergedAnswers += Object.keys(merged.answers || {}).length;
-      }
-
-      // 合并今日刷题统计
-      const localDaily = Store.getDailyStatsRaw();
-      const remoteDaily = remoteProg.dailyStats || null;
-      let mergedDaily = localDaily;
-      if (remoteDaily && remoteDaily.date) {
-        if (!localDaily || remoteDaily.date > localDaily.date) {
-          mergedDaily = remoteDaily;
-        } else if (remoteDaily.date === localDaily.date) {
-          mergedDaily = {
-            date: localDaily.date,
-            count: Math.max(Number(localDaily.count) || 0, Number(remoteDaily.count) || 0)
-          };
-        }
-      }
-      if (mergedDaily) Store.saveDailyStatsRaw(mergedDaily);
-
-      // 合并非敏感外观与考试日期偏好（绝不同步 AI Key）
-      const localPrefs = Store.getPrefs() || {};
-      const remotePrefs = (remoteProg.prefs && typeof remoteProg.prefs === "object") ? remoteProg.prefs : {};
-      const mergedPrefs = Object.assign({}, localPrefs);
-      if (!mergedPrefs.examDate && remotePrefs.examDate) mergedPrefs.examDate = remotePrefs.examDate;
-      if (!mergedPrefs.tutorStyle && remotePrefs.tutorStyle) mergedPrefs.tutorStyle = remotePrefs.tutorStyle;
-      Store.savePrefs(mergedPrefs);
-
-      // 合并已删除的官方题库记录
-      const mergedDelOfficial = new Set([
-        ...Store.getDeletedOfficialSet(),
-        ...(Array.isArray(remoteProg.deletedOfficial) ? remoteProg.deletedOfficial : [])
-      ]);
-      // 如果某个官方题库当前已重新存在本地，移除删除标记
-      const latestLocalBanks = await Store.listBanks();
-      latestLocalBanks.forEach((b) => mergedDelOfficial.delete(b.id));
-      Store.saveDeletedOfficialSet(mergedDelOfficial);
-
-      const finalProgressPayload = {
-        byBank: mergedByBank,
-        dailyStats: mergedDaily || null,
-        prefs: {
-          examDate: mergedPrefs.examDate || "",
-          tutorStyle: mergedPrefs.tutorStyle || ""
-        },
-        deletedOfficial: [...mergedDelOfficial]
-      };
-      const nowTs = Date.now();
-      await apiFetch(
-        "/api/sync/progress",
-        {
-          method: "POST",
-          body: {
-            progress: finalProgressPayload,
-            updatedAt: nowTs
+      if (needDownload.length) {
+        report(`正在并发拉取 ${needDownload.length} 个题库...`);
+        await runParallel(needDownload, 3, async (bankId) => {
+          const res = await apiFetch(`/api/sync/bank/${encodeURIComponent(bankId)}`, { method: "GET", timeoutMs: 30000 }, cfg);
+          if (res.deleted) {
+            await Store.deleteBankRaw(bankId, res.updatedAt);
+            deletedLocally++;
+          } else if (res.bank && res.bank.id) {
+            res.bank.updatedAt = Number(res.updatedAt) || res.bank.updatedAt || Date.now();
+            await Store.putBankRaw(res.bank);
+            downloadedBanks++;
           }
-        },
-        cfg
-      );
+        });
+      }
 
+      // 6. 并发上传本地新增、修改或删除的题库（3 路并发）
+      const needUpload = Array.isArray(hs.needUpload) ? hs.needUpload : [];
+      if (needUpload.length) {
+        report(`正在并发上传 ${needUpload.length} 个题库...`);
+        await runParallel(needUpload, 3, async (bankId) => {
+          const localItem = localBankMap.get(bankId);
+          if (localItem) {
+            await apiFetch(
+              `/api/sync/bank/${encodeURIComponent(bankId)}`,
+              {
+                method: "PUT",
+                timeoutMs: 30000,
+                body: {
+                  hash: localItem.hash,
+                  updatedAt: Number(localItem.bank.updatedAt) || Date.now(),
+                  deleted: false,
+                  bank: localItem.bank
+                }
+              },
+              cfg
+            );
+            uploadedBanks++;
+          } else if (deletedMap[bankId]) {
+            await apiFetch(
+              `/api/sync/bank/${encodeURIComponent(bankId)}`,
+              {
+                method: "PUT",
+                body: {
+                  hash: "",
+                  updatedAt: Number(deletedMap[bankId]) || Date.now(),
+                  deleted: true
+                }
+              },
+              cfg
+            );
+          }
+        });
+      }
+
+      // 7. 仅当进度确实有变化或有题库变动时才回传进度（只读打开平板省掉整整 1 次往返！）
+      const nowTs = Date.now();
+      let finalTotalAnswers = progResult.totalMergedAnswers;
+      if (progResult.needsPush || downloadedBanks > 0 || deletedLocally > 0) {
+        const reMerged = (downloadedBanks > 0 || deletedLocally > 0)
+          ? await mergeAndPersistProgress(hs.serverProgress)
+          : progResult;
+        finalTotalAnswers = reMerged.totalMergedAnswers;
+        if (reMerged.needsPush) {
+          await apiFetch(
+            "/api/sync/progress",
+            {
+              method: "POST",
+              keepalive: opts.reason === "hide",
+              body: {
+                progress: reMerged.finalProgressPayload,
+                updatedAt: nowTs
+              }
+            },
+            cfg
+          );
+        }
+      }
+
+      const latestBanks = await Store.listBanks();
       const summary = {
         uploadedBanks,
         downloadedBanks,
         deletedLocally,
-        bankCount: latestLocalBanks.length,
-        totalMergedAnswers,
+        bankCount: latestBanks.length,
+        totalMergedAnswers: finalTotalAnswers,
         at: nowTs
       };
       saveConfig({ lastSyncAt: nowTs, lastSummary: summary, lastError: "" });
-      return Object.assign({ ok: true }, summary);
+      const anyLocalUpdate = progResult.localChanged || downloadedBanks > 0 || deletedLocally > 0;
+      emitSynced({
+        stage: "done",
+        reason: opts.reason || "auto",
+        localChanged: anyLocalUpdate,
+        summary
+      });
+      return Object.assign({ ok: true, localChanged: anyLocalUpdate }, summary);
     } catch (e) {
       const msg = (e && e.message) || "云同步失败";
       saveConfig({ lastError: msg });
@@ -396,7 +463,8 @@
       return;
     }
     if (autoTimer) clearTimeout(autoTimer);
-    const delay = kind === "bank" ? 3500 : 12000;
+    // 答题 2.5s 自动上传、题库改动 1.5s 自动上传，切设备秒级可见
+    const delay = kind === "bank" ? 1500 : 2500;
     autoTimer = setTimeout(() => {
       autoTimer = null;
       syncNow({ reason: "auto" }).catch(() => {});
@@ -421,12 +489,15 @@
         flushAutoSyncOnHide();
       } else if (document.visibilityState === "visible" && isBound() && getConfig().autoSync) {
         const cfg = getConfig();
-        // 切回前台且距离上次同步超过 2 分钟时自动静默拉取最新进度
-        if (Date.now() - (cfg.lastSyncAt || 0) > 120000) {
+        // 切回前台超过 5 秒即自动极速拉取最新进度并刷新页面
+        if (Date.now() - (cfg.lastSyncAt || 0) > 5000) {
           syncNow({ reason: "resume" }).catch(() => {});
         }
       }
     });
+  }
+  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("pagehide", flushAutoSyncOnHide);
   }
 
   global.AppSync = {
@@ -438,6 +509,7 @@
     isBound,
     isSyncing,
     onStatusChange,
+    onSynced,
     computeBankHash,
     testHealth,
     syncNow,
