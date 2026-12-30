@@ -10,9 +10,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="暖灯" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/png" href="icons/favicon.png?v=4.12" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=4.12" />
-  <link rel="stylesheet" href="css/styles.css?v=4.12" />
+  <link rel="icon" type="image/png" href="icons/favicon.png?v=4.13" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=4.13" />
+  <link rel="stylesheet" href="css/styles.css?v=4.13" />
 </head>
 <body>
 
@@ -54,7 +54,7 @@
               </button>
             </div>
             <div class="welcome-mascot" aria-hidden="true">
-              <img src="icons/icon-192.png?v=4.12" alt="暖灯" class="welcome-owl-img" />
+              <img src="icons/icon-192.png?v=4.13" alt="暖灯" class="welcome-owl-img" />
             </div>
           </section>
 
@@ -143,6 +143,10 @@
               </select>
             </div>
             <div class="me-row no-tap">
+              <span class="me-row-l"><strong>单题精讲优先极速模型</strong><small id="meFastSingleSub">千问自动切 qwen-flash 等快模型，1.5~3 秒出完精讲</small></span>
+              <button class="shell-chip" id="meFastSingleBtn" onclick="App.toggleFastSingleAI()">已关闭</button>
+            </div>
+            <div class="me-row no-tap">
               <span class="me-row-l"><strong>边刷边后台预讲下 2 题</strong><small>已配 Key 时切下一题 0 秒瞬出 4 格精讲</small></span>
               <button class="shell-chip" id="mePrefetchBtn" onclick="App.toggleAutoPrefetch()">已关闭</button>
             </div>
@@ -182,7 +186,7 @@
             </button>
             <button class="me-row" onclick="App.checkAppUpdate(true)">
               <span class="me-row-l"><strong>检查更新</strong><small id="meUpdateSub">支持自动热更新，无需重装 App，题库永不丢失</small></span>
-              <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.12</span> ›</span>
+              <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.13</span> ›</span>
             </button>
           </section>
 
@@ -204,13 +208,13 @@
         </div>
       </div>
 
-      <div class="me-footer-note" id="meFooterNote">暖灯 v4.12 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
+      <div class="me-footer-note" id="meFooterNote">暖灯 v4.13 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
     </main>
 
     <!-- 底部固定 4-Tab 原生导航栏（平板横屏 ≥900px 自动转为左侧独立 HD 导航栏） -->
     <nav class="app-bottom-nav" id="appBottomNav" aria-label="主导航">
       <div class="rail-brand" onclick="App.switchMainTab('home')" title="暖灯">
-        <img src="icons/icon-192.png?v=4.12" alt="暖灯" class="rail-brand-owl" />
+        <img src="icons/icon-192.png?v=4.13" alt="暖灯" class="rail-brand-owl" />
         <span class="rail-brand-name">暖灯</span>
       </div>
       <div class="bnav-items">
@@ -347,7 +351,7 @@
         <button class="pure-icon-btn" onclick="App.exitPureQuiz()" aria-label="返回科目大厅" title="返回科目大厅">‹</button>
         <span class="pure-bank-name" id="pureBankName"></span>
       </div>
-      <div class="pure-counter" id="pureCounter">1 / 10</div>
+      <button type="button" class="pure-counter pure-counter-btn" id="pureCounter" onclick="App.openJumpSheet()" aria-label="打开题卡快速跳题" title="点击打开题卡快速跳题">1 / 10 ▾</button>
       <div class="pure-top-right">
         <button class="pure-icon-btn" id="pureStarBtn" onclick="App.toggleCurrentStar()" aria-label="收藏本题" title="收藏/标难">☆</button>
         <button class="pure-icon-btn" onclick="App.openQuizSheet()" aria-label="更多操作" title="题卡、修题、主题与模式">⋯</button>
@@ -395,19 +399,48 @@
             <button class="sheet-seg-btn" id="shRecite" onclick="App.toggleRecite()">背题模式</button>
             <button class="sheet-seg-btn" id="shShuffle" onclick="App.toggleShuffle()">乱序出题</button>
             <button class="sheet-seg-btn" id="shDedup" onclick="App.toggleDedup()">隐藏重复</button>
+            <button class="sheet-seg-btn" id="shFastAI" onclick="App.toggleFastSingleAI()">极速精讲</button>
             <button class="sheet-seg-btn" id="shPrefetch" onclick="App.toggleAutoPrefetch()">后台预讲</button>
           </div>
         </div>
         <div class="sheet-section">
           <div class="sheet-label">当前题目</div>
           <div class="sheet-action-grid">
-            <button class="sheet-act-btn" onclick="App.closeQuizSheet();App.toggleJump()">题卡快速跳题</button>
+            <button class="sheet-act-btn" onclick="App.closeQuizSheet();App.openJumpSheet()">题卡快速跳题</button>
             <button class="sheet-act-btn" onclick="App.closeQuizSheet();App.editCurrentQuestion()">编辑 / 修改本题</button>
             <button class="sheet-act-btn" onclick="App.closeQuizSheet();App.copyCurrentAskAI()">复制题目问 AI</button>
             <button class="sheet-act-btn" onclick="App.closeQuizSheet();App.redoCurrentQuestion()">重做本题</button>
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 题卡快速跳题独立抽屉（刷题页顶栏计数器 & 底栏「⊞ 题卡」一键直达，点击题号自动关闭） -->
+  <div class="sheet-backdrop" id="sheetJump" onclick="if(event.target===this)App.closeJumpSheet()">
+    <div class="sheet-panel jump-sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head" style="margin-bottom:8px">
+        <div>
+          <strong>⊞ 题卡快速跳题</strong>
+          <div class="jump-sheet-sub" id="jumpSheetSub">共 0 题</div>
+        </div>
+        <button class="modal-close" onclick="App.closeJumpSheet()">✕</button>
+      </div>
+      <div class="jump-sheet-bar">
+        <div class="jump-filter-pills" id="jumpFilterPills">
+          <button type="button" class="pill-toggle on" data-jf="all" onclick="App.setJumpFilter('all')">全部</button>
+          <button type="button" class="pill-toggle" data-jf="todo" onclick="App.setJumpFilter('todo')">未做</button>
+          <button type="button" class="pill-toggle" data-jf="wrong" onclick="App.setJumpFilter('wrong')">错题</button>
+          <button type="button" class="pill-toggle" data-jf="star" onclick="App.setJumpFilter('star')">收藏</button>
+        </div>
+        <div class="jump-legend">
+          <span class="jl-item"><i class="jl-dot ok"></i>对</span>
+          <span class="jl-item"><i class="jl-dot err"></i>错</span>
+          <span class="jl-item"><i class="jl-dot cur"></i>当前</span>
+        </div>
+      </div>
+      <div class="jump-sheet-grid" id="jumpSheetGrid"></div>
     </div>
   </div>
 
@@ -947,11 +980,11 @@
   <div class="toast" id="toast"></div>
 
   <!-- 应用核心模块（导题解析库 vendor/* 改为按需懒加载，首屏瘦身 80%+） -->
-  <script src="js/store.js?v=4.12"></script>
-  <script src="js/parser.js?v=4.12"></script>
-  <script src="js/ai.js?v=4.12"></script>
-  <script src="js/exporter.js?v=4.12"></script>
-  <script src="js/sync.js?v=4.12"></script>
-  <script src="js/app.js?v=4.12"></script>
+  <script src="js/store.js?v=4.13"></script>
+  <script src="js/parser.js?v=4.13"></script>
+  <script src="js/ai.js?v=4.13"></script>
+  <script src="js/exporter.js?v=4.13"></script>
+  <script src="js/sync.js?v=4.13"></script>
+  <script src="js/app.js?v=4.13"></script>
 </body>
 </html>

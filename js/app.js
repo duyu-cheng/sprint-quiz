@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.12";
-  const APP_WEB_VERSION_CODE = 52;
+  const APP_WEB_VERSION = "4.13";
+  const APP_WEB_VERSION_CODE = 53;
   const DEFAULT_APK_URL = "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
@@ -39,6 +39,7 @@
   let shuffleMode = false;
   let dedupMode = false;
   let showJump = false;
+  let jumpFilter = "all"; // all | todo | wrong | star
   let multiDraft = new Set();
   let subReveal = false;
   let lastAiGrade = null; // { qId, result }
@@ -603,6 +604,7 @@
       pfBtn.textContent = prefs.autoPrefetch ? "已开启" : "已关闭";
       pfBtn.classList.toggle("primary", !!prefs.autoPrefetch);
     }
+    refreshFastSingleAIBadge();
     const catalog = await ensurePublicCatalog();
     const ownedIds = new Set((await Store.listBanks()).map((b) => b.id));
     const unclaimedCnt = (catalog.banks || []).filter((x) => !ownedIds.has(x.id)).length;
@@ -875,7 +877,7 @@
         updateBankToolbar();
         const inQuiz = document.getElementById("viewQuizPure")?.style.display !== "none";
         if (inQuiz) {
-          applyFilter();
+          refreshQuizInPlace();
         } else if (document.getElementById("viewHub")?.style.display !== "none") {
           renderHubChapters();
           renderWrong();
@@ -1567,9 +1569,9 @@
   }
 
   function syncHubFilterCount() {
-    applyFilter();
+    const cnt = computeFilteredQuestions().length;
     const btn = document.getElementById("btnStartFiltered");
-    if (btn) btn.textContent = `开始刷这 ${filtered.length} 题 →`;
+    if (btn) btn.textContent = `开始刷这 ${cnt} 题 →`;
   }
 
   function openChapterPure(chapName) {
@@ -1629,6 +1631,7 @@
 
   function exitPureQuiz() {
     closeQuizSheet();
+    closeJumpSheet();
     closeTutorSheet();
     document.body.classList.remove("in-pure-quiz");
     document.getElementById("viewQuizPure").style.display = "none";
@@ -1664,11 +1667,57 @@
     const r = document.getElementById("shRecite");
     const s = document.getElementById("shShuffle");
     const d = document.getElementById("shDedup");
+    const fa = document.getElementById("shFastAI");
     const pf = document.getElementById("shPrefetch");
     if (r) r.classList.toggle("active", reciteMode);
     if (s) s.classList.toggle("active", shuffleMode);
     if (d) d.classList.toggle("active", dedupMode);
+    if (fa) fa.classList.toggle("active", !!prefs.fastSingleAI);
     if (pf) pf.classList.toggle("active", !!prefs.autoPrefetch);
+  }
+
+  function getEffectiveSingleModel(cfg) {
+    if (!prefs.fastSingleAI) return "";
+    return (AI && typeof AI.getSuggestedFastModel === "function")
+      ? AI.getSuggestedFastModel(cfg)
+      : "";
+  }
+
+  function refreshFastSingleAIBadge() {
+    const cfg = Store.getAIConfig();
+    const suggested = (AI && typeof AI.getSuggestedFastModel === "function") ? AI.getSuggestedFastModel(cfg) : "";
+    const btn = document.getElementById("meFastSingleBtn");
+    const sub = document.getElementById("meFastSingleSub");
+    if (btn) {
+      btn.textContent = prefs.fastSingleAI ? (suggested ? `已开 · ${suggested}` : "已开启") : "已关闭";
+      btn.classList.toggle("primary", !!prefs.fastSingleAI);
+    }
+    if (sub) {
+      sub.textContent = suggested
+        ? `开启后单题精讲与追问优先走 ${suggested}（约 1.5~3 秒出完）`
+        : "千问/智谱/Gemini 接口支持自动切极速模型；当前接口已默认启用流式提速";
+    }
+  }
+
+  function toggleFastSingleAI() {
+    if (!prefs.fastSingleAI && !hasAIConfigured()) {
+      toast("请先在「我的 → AI 接口配置」填入 API Key", 2600);
+      openAICfgModal();
+      return;
+    }
+    prefs.fastSingleAI = !prefs.fastSingleAI;
+    Store.savePrefs(prefs);
+    syncQuizSheetState();
+    refreshFastSingleAIBadge();
+    const cfg = Store.getAIConfig();
+    const fastModel = getEffectiveSingleModel(cfg);
+    if (prefs.fastSingleAI) {
+      toast(fastModel
+        ? `⚡ 单题精讲已开启极速模型：${fastModel}（约 1.5~3 秒出完）`
+        : "⚡ 已开启极速模式（已启用流式输出与精简提速）", 2600);
+    } else {
+      toast(`已恢复使用主模型：${cfg.model || "默认模型"}`);
+    }
   }
 
   let prefetchInFlight = new Set();
@@ -1695,12 +1744,13 @@
     const cfg = Store.getAIConfig();
     const style = prefs.tutorStyle || "killer";
     const bankName = currentBank.name;
+    const modelOverride = getEffectiveSingleModel(cfg);
     [curIdx + 1, curIdx + 2].forEach((idx) => {
       if (idx < 0 || idx >= filtered.length) return;
       const q = filtered[idx];
       if (!q || q.aiKiller || killerDraftMap[q.id] || prefetchInFlight.has(q.id)) return;
       prefetchInFlight.add(q.id);
-      AI.explainQuestionKiller(q, bankName, cfg, { userChoice: "", style })
+      AI.explainQuestionKiller(q, bankName, cfg, { userChoice: "", style, modelOverride })
         .then((res) => {
           killerDraftMap[q.id] = res;
           if (filtered[curIdx] && filtered[curIdx].id === q.id) renderQuiz();
@@ -1763,7 +1813,14 @@
     const plan = currentBank.plan || [];
     const fcs = currentBank.flashcards || [];
 
+    const restoreSel = (sel, prevVal) => {
+      if (prevVal && [...sel.options].some((o) => o.value === prevVal)) {
+        sel.value = prevVal;
+      }
+    };
+
     const fDay = document.getElementById("fDay");
+    const prevDay = fDay.value;
     fDay.innerHTML = `<option value="all">📅 全部天数 (${qs.length}题)</option>`;
     const days = [...new Set(qs.map((q) => q.day))].sort((a, b) => a - b);
     days.forEach((d) => {
@@ -1774,8 +1831,10 @@
       opt.textContent = `Day ${d}${p ? "：" + p.title : ""} (${cnt}题)`;
       fDay.appendChild(opt);
     });
+    restoreSel(fDay, prevDay);
 
     const fChap = document.getElementById("fChap");
+    const prevChap = fChap.value;
     fChap.innerHTML = `<option value="all">📚 全部章节</option>`;
     [...new Set(qs.map((q) => q.chapter))].forEach((c) => {
       const cnt = qs.filter((q) => q.chapter === c).length;
@@ -1784,8 +1843,10 @@
       opt.textContent = `${c} (${cnt}题)`;
       fChap.appendChild(opt);
     });
+    restoreSel(fChap, prevChap);
 
     const fType = document.getElementById("fType");
+    const prevType = fType.value;
     fType.innerHTML = `<option value="all">🎯 全部题型</option>`;
     const typeGroups = [
       { key: "single_all", label: "单选题", fn: (q) => ["single", "case", "b1"].includes(q.type) },
@@ -1803,8 +1864,10 @@
         fType.appendChild(opt);
       }
     });
+    restoreSel(fType, prevType);
 
     const fcSel = document.getElementById("fcCat");
+    const prevFc = fcSel.value;
     fcSel.innerHTML = `<option value="all">全部模块 (${fcs.length}张)</option>`;
     [...new Set(fcs.map((x) => x.cat))].forEach((c) => {
       const cnt = fcs.filter((x) => x.cat === c).length;
@@ -1813,17 +1876,18 @@
       opt.textContent = `${c} (${cnt}张)`;
       fcSel.appendChild(opt);
     });
+    restoreSel(fcSel, prevFc);
   }
 
-  function applyFilter(limitN) {
-    if (!currentBank) return;
+  function computeFilteredQuestions(limitN) {
+    if (!currentBank) return [];
     const qs = currentBank.questions || [];
     const d = document.getElementById("fDay").value;
     const c = document.getElementById("fChap").value;
     const t = document.getElementById("fType").value;
     const st = document.getElementById("fState").value;
 
-    filtered = qs.filter((q) => {
+    let list = qs.filter((q) => {
       if (d !== "all" && String(q.day) !== d) return false;
       if (c !== "all" && q.chapter !== c) return false;
       if (t === "single_all" && !["single", "case", "b1"].includes(q.type)) return false;
@@ -1836,6 +1900,39 @@
       if (st === "nocue" && (q.cue || q.tip)) return false;
       return true;
     });
+
+    if (limitN && list.length > limitN) {
+      list = list.slice(0, limitN);
+    }
+    return list;
+  }
+
+  function refreshQuizInPlace() {
+    if (!currentBank) return;
+    const curQId = filtered[curIdx]?.id || null;
+    const byId = new Map((currentBank.questions || []).map((q) => [q.id, q]));
+    if (filtered.length) {
+      filtered = filtered.map((q) => byId.get(q.id)).filter(Boolean);
+    }
+    if (!filtered.length) {
+      filtered = computeFilteredQuestions();
+    }
+    if (curQId) {
+      const idx = filtered.findIndex((q) => q.id === curQId);
+      curIdx = idx >= 0 ? idx : Math.min(curIdx, Math.max(0, filtered.length - 1));
+    } else {
+      curIdx = Math.min(curIdx, Math.max(0, filtered.length - 1));
+    }
+    updateMobileFilterSummary();
+    renderQuiz();
+    if (document.getElementById("sheetJump")?.classList.contains("open")) {
+      renderJumpSheet();
+    }
+  }
+
+  function applyFilter(limitN) {
+    if (!currentBank) return;
+    filtered = computeFilteredQuestions();
 
     if (shuffleMode) {
       filtered = [...filtered].sort(() => Math.random() - 0.5);
@@ -1955,7 +2052,7 @@
     const pct = Math.round(((curIdx + 1) / filtered.length) * 100);
     const starred = !!progress.stars[q.id];
 
-    if (counterEl) counterEl.textContent = `${curIdx + 1} / ${filtered.length}`;
+    if (counterEl) counterEl.textContent = `${curIdx + 1} / ${filtered.length} ▾`;
     if (fillEl) fillEl.style.width = pct + "%";
     if (starEl) {
       starEl.textContent = starred ? "★" : "☆";
@@ -2081,6 +2178,10 @@
       const savedNoteHtml = q.tutorNote
         ? `<div class="tutor-saved-note"><strong style="color:var(--primary)">📌 我的追问笔记</strong>\n${formatRichText(q.tutorNote)}</div>`
         : "";
+      const fcExistIdx = findExistingFlashcardIndex(q);
+      const hasCard = fcExistIdx >= 0;
+      const fcBtnTxt = hasCard ? "✓ 已在闪卡" : "⚡ 存为闪卡";
+      const fcBtnCls = hasCard ? "ai-pill-btn saved" : "ai-pill-btn";
 
       expHtml = `<div class="pure-explain ${isErr ? "is-err" : ""}">
         <div class="${headCls}">${esc(headTxt)}</div>
@@ -2089,26 +2190,16 @@
         ${q.solImg ? `<div class="sol-img-wrap"><img class="sol-img" src="${esc(q.solImg)}" alt="原卷解答图" loading="lazy" onclick="App.openImgLightbox('${esc(q.solImg)}')" /></div>` : ""}
         ${q.warn && !activeKiller ? `<div class="warn-banner">${esc(q.warn)}</div>` : ""}
         <div class="ai-exp-bar">
-          <button class="ai-pill-btn ${activeKiller ? "" : "primary"}" ${loadingSingleAI ? "disabled" : ""} onclick="App.generateSingleAI('${q.id}')">
+          <button class="ai-pill-btn ${activeKiller ? "" : "primary"}" id="btnSingleAI" ${loadingSingleAI ? "disabled" : ""} onclick="App.generateSingleAI('${q.id}')">
             ${loadingSingleAI ? "⏳ 正在写秒懂精讲..." : (activeKiller ? "↻ 换风格重讲" : "✨ AI 补精讲")}
           </button>
           <button class="ai-pill-btn accent" onclick="App.openTutorSheet('${q.id}')">💬 追问老师</button>
+          <button class="${fcBtnCls}" onclick="App.saveQuestionToFlashcard('${q.id}')" title="将本题题眼与秒选一键加入闪卡">${fcBtnTxt}</button>
           <select class="ai-style-sel" title="切换 AI 讲题风格" onchange="App.setTutorStyle(this.value)">${styleOptsHtml}</select>
         </div>
-        ${killerHtml}
+        <div id="killerCardSlot" data-qid="${esc(q.id)}">${killerHtml}</div>
         ${savedNoteHtml}
       </div>`;
-    }
-
-    let jumpHtml = "";
-    if (showJump) {
-      jumpHtml = `<div class="jump-grid">` + filtered.map((item, idx) => {
-        const a = progress.answers[item.id];
-        let c = "j-dot";
-        if (idx === curIdx) c += " cur";
-        if (a) c += a.correct ? " ok" : " err";
-        return `<div class="${c}" onclick="App.goIdx(${idx})">${item.num}</div>`;
-      }).join("") + `</div>`;
     }
 
     const typeTxt = q.typeLabel || Parser.TYPE_LABELS[q.type] || "题目";
@@ -2132,7 +2223,6 @@
         </div>
       </div>
       ${revealed ? `<div class="pure-q-side">${expHtml}</div>` : ""}
-      ${jumpHtml}
     </div>`;
     if (prefs.autoPrefetch) prefetchUpcomingQuestions();
   }
@@ -2271,11 +2361,14 @@
   }
 
   function renderKillerCard(q, k, isUnsaved) {
-    const matchBadge = q.ans
-      ? (k.ansMatch
-        ? `<span class="killer-badge ok">与题库一致</span>`
-        : `<span class="killer-badge warn">⚠️ 参考 ${esc(k.refAns)} · 与题库不同</span>`)
-      : `<span class="killer-badge ok">AI 补全答案：${esc(k.refAns)}</span>`;
+    const isStreaming = !!k.streaming;
+    const matchBadge = isStreaming
+      ? `<span class="killer-badge"><span class="killer-streaming-dot"></span> 实时生成中...</span>`
+      : (q.ans
+        ? (k.ansMatch
+          ? `<span class="killer-badge ok">与题库一致</span>`
+          : `<span class="killer-badge warn">⚠️ 参考 ${esc(k.refAns)} · 与题库不同</span>`)
+        : `<span class="killer-badge ok">AI 补全答案：${esc(k.refAns)}</span>`);
 
     const snipeTitle = k.userChoice ? `🎯 狙击错选 ${esc(k.userChoice)}` : "🎯 防坑排雷";
     const tenItems = Array.isArray(k.masterTen) && k.masterTen.length
@@ -2287,47 +2380,103 @@
 
     const vState = variantMap[q.id];
     const variantHtml = renderVariantCard(q.id, vState);
+    const fcIdxHit = findExistingFlashcardIndex(q);
+    const fcSaved = fcIdxHit >= 0 && !!(currentBank.flashcards[fcIdxHit]?.fromKiller);
 
-    return `<div class="killer-card">
+    const noAnimCls = (isStreaming || k._settledFromStream) ? "no-anim" : "";
+    return `<div class="killer-card ${isStreaming ? "is-streaming" : ""} ${noAnimCls}" data-stream-qid="${esc(q.id)}">
       <div class="killer-head">
-        <span class="killer-title">${isUnsaved ? "✨ AI 精讲草稿" : "✨ AI 精讲"} · ${esc(k.styleShort || "秒杀派")}</span>
+        <span class="killer-title">${isStreaming ? "⚡ AI 精讲" : (isUnsaved ? "✨ AI 精讲草稿" : "✨ AI 精讲")} · ${esc(k.styleShort || "秒杀派")}</span>
         <div class="killer-meta-badges">
           ${matchBadge}
-          <span class="killer-badge">可信度 ${esc(k.confidence || "高")}</span>
+          ${!isStreaming ? `<span class="killer-badge">可信度 ${esc(k.confidence || "高")}</span>` : ""}
         </div>
       </div>
 
-      ${k.killer ? `<div class="killer-block is-killer">
-        <div class="killer-bk-lbl">⚡ 秒杀大招</div>
-        <div class="killer-bk-val">${formatRichText(k.killer)}</div>
-      </div>` : ""}
+      ${isStreaming ? `
+        <div class="killer-block is-killer" data-kwrap="killer" style="${k.killer ? "" : "display:none"}">
+          <div class="killer-bk-lbl">⚡ 秒杀大招</div>
+          <div class="killer-bk-val" data-kval="killer">${formatRichText(k.killer || "")}</div>
+        </div>
+        <div class="killer-block" data-kwrap="plain" style="${k.plain ? "" : "display:none"}">
+          <div class="killer-bk-lbl">🧠 一句人话</div>
+          <div class="killer-bk-val" style="font-weight:500" data-kval="plain">${formatRichText(k.plain || "")}</div>
+        </div>
+        <div class="killer-block is-snipe" data-kwrap="snipe" style="${k.snipe ? "" : "display:none"}">
+          <div class="killer-bk-lbl">${snipeTitle}</div>
+          <div class="killer-bk-val" style="font-weight:500" data-kval="snipe">${formatRichText(k.snipe || "")}</div>
+        </div>
+        <div class="killer-block" data-kwrap="masterTen" style="${(Array.isArray(k.masterTen) && k.masterTen.length) ? "" : "display:none"}">
+          <div class="killer-bk-lbl">🚀 做一通十（同考法全家桶）</div>
+          <ul class="killer-ten-list" data-kval="masterTen">${(k.masterTen || []).map((t) => `<li>${formatRichText(t)}</li>`).join("")}</ul>
+        </div>
+      ` : `
+        ${k.killer ? `<div class="killer-block is-killer">
+          <div class="killer-bk-lbl">⚡ 秒杀大招</div>
+          <div class="killer-bk-val">${formatRichText(k.killer)}</div>
+        </div>` : ""}
 
-      ${k.plain ? `<div class="killer-block">
-        <div class="killer-bk-lbl">🧠 一句人话</div>
-        <div class="killer-bk-val" style="font-weight:500">${formatRichText(k.plain)}</div>
-      </div>` : ""}
+        ${k.plain ? `<div class="killer-block">
+          <div class="killer-bk-lbl">🧠 一句人话</div>
+          <div class="killer-bk-val" style="font-weight:500">${formatRichText(k.plain)}</div>
+        </div>` : ""}
 
-      ${k.snipe ? `<div class="killer-block is-snipe">
-        <div class="killer-bk-lbl">${snipeTitle}</div>
-        <div class="killer-bk-val" style="font-weight:500">${formatRichText(k.snipe)}</div>
-      </div>` : ""}
+        ${k.snipe ? `<div class="killer-block is-snipe">
+          <div class="killer-bk-lbl">${snipeTitle}</div>
+          <div class="killer-bk-val" style="font-weight:500">${formatRichText(k.snipe)}</div>
+        </div>` : ""}
 
-      ${tenItems}
-      ${k.warn ? `<div class="warn-banner" style="margin-top:0">${esc(k.warn)}</div>` : ""}
+        ${tenItems}
+        ${k.warn ? `<div class="warn-banner" style="margin-top:0">${esc(k.warn)}</div>` : ""}
+      `}
 
-      <div class="killer-actions">
+      ${!isStreaming ? `<div class="killer-actions">
         ${isUnsaved
           ? `<button class="ai-pill-btn primary" onclick="App.saveKillerToQuestion('${q.id}')">✓ 保存到本题</button>`
           : `<span class="killer-badge ok">✓ 已保存至本题</span>`
         }
-        <button class="ai-pill-btn" onclick="App.saveKillerFlashcard('${q.id}')">⚡ 收进闪卡</button>
+        <button class="ai-pill-btn ${fcSaved ? "saved" : ""}" onclick="App.saveKillerFlashcard('${q.id}')">${fcSaved ? "✓ 已收精讲闪卡" : "⚡ 收进精讲闪卡"}</button>
         <button class="ai-pill-btn" ${vState && vState.loading ? "disabled" : ""} onclick="App.runVariantTest('${q.id}')">
           ${vState && vState.loading ? "⏳ 出题中..." : "🎲 变式自测"}
         </button>
       </div>
-      ${isUnsaved ? `<div class="killer-save-note">保存时只更新本题解析，不会覆盖题库原标答</div>` : ""}
+      ${isUnsaved ? `<div class="killer-save-note">保存时只更新本题解析，不会覆盖题库原标答</div>` : ""}` : ""}
       ${variantHtml}
     </div>`;
+  }
+
+  /**
+   * 局部静默更新流式 AI 精讲文本节点（绝不重绘整页 DOM，彻底零闪烁！）
+   */
+  function patchStreamingKillerCard(q, partial) {
+    const slot = document.getElementById("killerCardSlot");
+    if (!slot || slot.getAttribute("data-qid") !== q.id) return;
+    let card = slot.querySelector(`.killer-card.is-streaming[data-stream-qid="${q.id}"]`);
+    if (!card) {
+      slot.innerHTML = renderKillerCard(q, partial, true);
+      return;
+    }
+    const updateTextBlock = (key, text) => {
+      const wrap = card.querySelector(`[data-kwrap="${key}"]`);
+      const val = card.querySelector(`[data-kval="${key}"]`);
+      if (!wrap || !val) return;
+      if (text) {
+        if (wrap.style.display === "none") wrap.style.display = "";
+        const nextHtml = formatRichText(text);
+        if (val.innerHTML !== nextHtml) val.innerHTML = nextHtml;
+      }
+    };
+    updateTextBlock("killer", partial.killer);
+    updateTextBlock("plain", partial.plain);
+    updateTextBlock("snipe", partial.snipe);
+
+    const mtWrap = card.querySelector('[data-kwrap="masterTen"]');
+    const mtVal = card.querySelector('[data-kval="masterTen"]');
+    if (mtWrap && mtVal && Array.isArray(partial.masterTen) && partial.masterTen.length) {
+      if (mtWrap.style.display === "none") mtWrap.style.display = "";
+      const nextHtml = partial.masterTen.map((t) => `<li>${formatRichText(t)}</li>`).join("");
+      if (mtVal.innerHTML !== nextHtml) mtVal.innerHTML = nextHtml;
+    }
   }
 
   function renderVariantCard(qId, vState) {
@@ -2384,20 +2533,47 @@
     if (!q) return;
     const rec = progress.answers[q.id];
     const userChoice = rec && rec.choice ? rec.choice : "";
+    const modelOverride = getEffectiveSingleModel(cfg);
     loadingSingleAI = true;
-    renderQuiz();
+    // 局部置灰按钮，避免点击瞬间整页重绘闪烁
+    const aiBtn = document.getElementById("btnSingleAI");
+    if (aiBtn) {
+      aiBtn.disabled = true;
+      aiBtn.textContent = "⏳ 正在写秒懂精讲...";
+    } else {
+      renderQuiz();
+    }
     try {
       const res = await AI.explainQuestionKiller(q, currentBank.name, cfg, {
         userChoice,
-        style: prefs.tutorStyle || "killer"
+        style: prefs.tutorStyle || "killer",
+        modelOverride,
+        // 后台沿用 SSE 防卡顿加速通道，但界面不逐字抖动，全部生成完毕后一次性完整呈现
+        onPartial: () => {}
       });
+      res._settledFromStream = false;
       killerDraftMap[q.id] = res;
       toast("✨ 4 格秒懂精讲已生成！满意可点「保存到本题」");
     } catch (e) {
+      if (killerDraftMap[q.id] && killerDraftMap[q.id].streaming) {
+        delete killerDraftMap[q.id];
+      }
       toast("❌ 生成失败：" + e.message, 3800);
     } finally {
       loadingSingleAI = false;
-      renderQuiz();
+      const slot = document.getElementById("killerCardSlot");
+      const aiBtn = document.getElementById("btnSingleAI");
+      if (slot && slot.getAttribute("data-qid") === q.id && filtered[curIdx] && filtered[curIdx].id === q.id) {
+        const finalK = killerDraftMap[q.id] || q.aiKiller || null;
+        slot.innerHTML = finalK ? renderKillerCard(q, finalK, !!killerDraftMap[q.id]) : "";
+        if (aiBtn) {
+          aiBtn.disabled = false;
+          aiBtn.textContent = finalK ? "↻ 换风格重讲" : "✨ AI 补精讲";
+          aiBtn.classList.toggle("primary", !finalK);
+        }
+      } else {
+        renderQuiz();
+      }
     }
   }
 
@@ -2405,11 +2581,12 @@
     const q = currentBank.questions.find((x) => x.id === qId);
     const draft = killerDraftMap[qId];
     if (!q || !draft) return;
-    q.aiKiller = { ...draft };
-    if (draft.killer) q.cue = draft.killer;
-    if (draft.plain) q.tip = draft.plain;
-    if (!q.ans && draft.refAns) q.ans = draft.refAns;
-    if (draft.warn) q.warn = draft.warn;
+    const cleanDraft = { ...draft, streaming: false };
+    q.aiKiller = cleanDraft;
+    if (cleanDraft.killer) q.cue = cleanDraft.killer;
+    if (cleanDraft.plain) q.tip = cleanDraft.plain;
+    if (!q.ans && cleanDraft.refAns) q.ans = cleanDraft.refAns;
+    if (cleanDraft.warn) q.warn = cleanDraft.warn;
     currentBank.aiEnhanced = true;
     delete killerDraftMap[qId];
     await Store.saveBank(currentBank);
@@ -2419,29 +2596,135 @@
     toast("✅ 已永久保存到本题！");
   }
 
-  async function saveKillerFlashcard(qId) {
+  function resolveCorrectAnswerText(q, stripLetter) {
+    if (!q) return "";
+    if (q.type === "judge") {
+      return q.ans === "A" ? "正确" : q.ans === "B" ? "错误" : (q.ans || "");
+    }
+    if (["single", "multi", "case", "b1"].includes(q.type) && Array.isArray(q.opts) && q.opts.length && q.ans) {
+      const letters = String(q.ans).toUpperCase().match(/[A-F]/g) || [];
+      const matched = letters.map((L) => {
+        const idx = L.charCodeAt(0) - 65;
+        const raw = q.opts[idx] || L;
+        return stripLetter ? String(raw).replace(/^[A-Z][\.．、\)\）]\s*/i, "").trim() : raw;
+      }).filter(Boolean);
+      if (matched.length) return matched.join("；");
+    }
+    return String(q.ans || "").trim();
+  }
+
+  function buildSimpleFlashcardFromQuestion(q) {
+    const cat = String(q.chapter || "刷题速记").trim() || "刷题速记";
+    const cleanStem = String(q.stem || "").replace(/\s+/g, " ").trim();
+    const cue = String(q.cue || "").trim();
+    const tip = String(q.tip || "").trim();
+
+    // 解析栏一键闪卡：极简纯净方案 A（正面 = 题眼，背面 = 秒选，无多余 emoji 和选项字母）
+    const front = cue || (cleanStem.length > 72 ? cleanStem.slice(0, 72) + "…" : cleanStem);
+    let back = tip;
+    if (!back) {
+      const ansPure = resolveCorrectAnswerText(q, true);
+      const origExp = String(q.origExp || "").trim();
+      const note = String(q.tutorNote || "").trim();
+      const parts = [];
+      if (ansPure) parts.push(ansPure);
+      if (origExp && origExp !== ansPure) parts.push(origExp);
+      if (note && !parts.length) parts.push(note);
+      back = parts.join("\n").trim() || "（暂无解析）";
+    }
+    return { cat, front, back, sourceQId: q.id, fromKiller: false };
+  }
+
+  function buildKillerFlashcard(q, k) {
+    const cat = String(q.chapter || "AI大招速记").trim() || "AI大招速记";
+    const cleanStem = String(q.stem || "").replace(/\s+/g, " ").trim();
+    const cue = String(q.cue || "").trim();
+    const front = (cue.length >= 4 ? cue : (k.cardFront || (cleanStem.length > 60 ? cleanStem.slice(0, 60) + "…" : cleanStem))).trim();
+
+    const lines = [];
+    if (k.killer) lines.push(`⚡ 秒杀大招：${k.killer.trim()}`);
+    if (k.plain) lines.push(`🧠 一句人话：${k.plain.trim()}`);
+    if (k.snipe) {
+      const lbl = k.userChoice ? `🎯 狙击错选 ${k.userChoice}` : "🎯 防坑排雷";
+      lines.push(`${lbl}：${k.snipe.trim()}`);
+    }
+    if (Array.isArray(k.masterTen) && k.masterTen.length) {
+      lines.push("🚀 做一通十：");
+      k.masterTen.forEach((t) => lines.push(`• ${String(t).trim()}`));
+    }
+    const back = lines.join("\n").trim() || (k.cardBack || "").trim() || resolveCorrectAnswerText(q, true);
+    return { cat, front, back, sourceQId: q.id, fromKiller: true, killerStyle: k.style || "" };
+  }
+
+  function findExistingFlashcardIndex(q) {
+    if (!currentBank || !Array.isArray(currentBank.flashcards) || !q) return -1;
+    const fcs = currentBank.flashcards;
+    const byId = fcs.findIndex((f) => f && f.sourceQId === q.id);
+    if (byId >= 0) return byId;
+    const cue = String(q.cue || "").trim();
+    const stemHead = String(q.stem || "").replace(/\s+/g, " ").trim().slice(0, 72);
+    const k = killerDraftMap[q.id] || q.aiKiller;
+    const kFront = k && k.cardFront ? k.cardFront.trim() : "";
+    return fcs.findIndex((f) => f && (
+      (kFront && f.front === kFront) ||
+      (cue && cue.length >= 5 && f.front === cue) ||
+      (stemHead && f.front === stemHead)
+    ));
+  }
+
+  async function saveQuestionToFlashcard(qId) {
+    if (!currentBank) return;
     const q = currentBank.questions.find((x) => x.id === qId);
-    const k = killerDraftMap[qId] || (q && q.aiKiller);
-    if (!q || !k) return;
-    const front = (k.cardFront || q.stem.slice(0, 32)).trim();
-    const tenTxt = Array.isArray(k.masterTen) && k.masterTen.length
-      ? "\n" + k.masterTen.map((t) => "• " + t).join("\n")
-      : "";
-    const back = (k.cardBack || `⚡ ${k.killer}\n🧠 ${k.plain}${tenTxt}`).trim();
+    if (!q) return;
     currentBank.flashcards = currentBank.flashcards || [];
-    if (currentBank.flashcards.some((f) => f.front === front)) {
-      toast("这张大招闪卡已经在闪卡库里啦！");
+    const existIdx = findExistingFlashcardIndex(q);
+    if (existIdx >= 0) {
+      toast("✓ 这道题已在闪卡库里，去底部「闪卡」页即可复习！");
       return;
     }
-    currentBank.flashcards.unshift({
-      cat: q.chapter || "AI大招速记",
-      front,
-      back
-    });
+    const card = buildSimpleFlashcardFromQuestion(q);
+    currentBank.flashcards.unshift(card);
     await Store.saveBank(currentBank);
     initFilters();
     updateBankToolbar();
-    toast("⚡ 已收进「题眼闪卡」，考前坐地铁直接翻！");
+    renderQuiz();
+    toast("⚡ 已将题眼与秒选收进「闪卡」！");
+  }
+
+  async function saveKillerFlashcard(qId) {
+    if (!currentBank) return;
+    const q = currentBank.questions.find((x) => x.id === qId);
+    const k = killerDraftMap[qId] || (q && q.aiKiller);
+    if (!q || !k) return saveQuestionToFlashcard(qId);
+    if (k.streaming) {
+      toast("⏳ 等精讲生成完即可一键收进闪卡");
+      return;
+    }
+    currentBank.flashcards = currentBank.flashcards || [];
+    const card = buildKillerFlashcard(q, k);
+    const existIdx = findExistingFlashcardIndex(q);
+
+    if (existIdx >= 0) {
+      const old = currentBank.flashcards[existIdx];
+      if (!old.fromKiller || old.back !== card.back) {
+        currentBank.flashcards[existIdx] = card;
+        await Store.saveBank(currentBank);
+        initFilters();
+        updateBankToolbar();
+        renderQuiz();
+        toast(old.fromKiller ? "⚡ 已更新为最新 AI 精讲闪卡！" : "⚡ 已升级为完整 AI 精讲闪卡！");
+      } else {
+        toast("✓ 这张 AI 精讲闪卡已经在闪卡库里啦！");
+      }
+      return;
+    }
+
+    currentBank.flashcards.unshift(card);
+    await Store.saveBank(currentBank);
+    initFilters();
+    updateBankToolbar();
+    renderQuiz();
+    toast("⚡ 已收进完整「AI 精讲闪卡」（含秒杀/人话/防坑/做一通十）！");
   }
 
   async function runVariantTest(qId) {
@@ -2537,16 +2820,16 @@
       if (m.role === "user") {
         return `<div class="tutor-msg user">${esc(m.content)}</div>`;
       }
-      return `<div class="tutor-msg ai">
-        <div>${formatRichText(m.content)}</div>
-        <div class="tutor-msg-actions">
+      return `<div class="tutor-msg ai" data-tutor-idx="${idx}">
+        <div class="tutor-msg-content">${m.content ? formatRichText(m.content) : `<span style="color:var(--muted)">⏳ 老师正在组织讲解...</span>`}</div>
+        ${!m.streaming ? `<div class="tutor-msg-actions">
           <button class="tutor-msg-act" onclick="App.saveTutorReplyToNote(${idx})">📌 存为本题笔记</button>
           <button class="tutor-msg-act" onclick="App.copyTutorReply(${idx})">📋 复制</button>
-        </div>
+        </div>` : ""}
       </div>`;
     }).join("");
 
-    const loadingHtml = tutorState.loading
+    const loadingHtml = (tutorState.loading && !tutorState.messages.some((m) => m.streaming))
       ? `<div class="tutor-msg ai" style="color:var(--muted)">⏳ 老师正在用人话组织讲解...</div>`
       : "";
 
@@ -2582,21 +2865,40 @@
     }
 
     const historySnap = tutorState.messages.slice();
+    const cfg = Store.getAIConfig();
+    const modelOverride = getEffectiveSingleModel(cfg);
     tutorState.messages.push({ role: "user", content: text });
+    const aiMsg = { role: "assistant", content: "", streaming: true };
+    tutorState.messages.push(aiMsg);
+    const aiMsgIdx = tutorState.messages.length - 1;
     tutorState.loading = true;
     renderTutorBody();
 
     try {
       const rec = progress.answers[q.id];
       const activeKiller = killerDraftMap[q.id] || q.aiKiller || null;
-      const reply = await AI.askTutorChat(q, currentBank.name, historySnap, text, Store.getAIConfig(), {
+      const reply = await AI.askTutorChat(q, currentBank.name, historySnap, text, cfg, {
         userChoice: rec ? rec.choice : "",
         killerDraft: activeKiller,
-        style: prefs.tutorStyle || "killer"
+        style: prefs.tutorStyle || "killer",
+        modelOverride,
+        onPartial: (fullText) => {
+          aiMsg.content = fullText;
+          const host = document.getElementById("tutorBody");
+          const bubble = host && host.querySelector(`[data-tutor-idx="${aiMsgIdx}"] .tutor-msg-content`);
+          if (bubble) {
+            bubble.innerHTML = formatRichText(fullText);
+            host.scrollTop = host.scrollHeight;
+          } else {
+            renderTutorBody();
+          }
+        }
       });
-      tutorState.messages.push({ role: "assistant", content: String(reply || "").trim() });
+      aiMsg.content = String(reply || "").trim();
+      aiMsg.streaming = false;
     } catch (e) {
-      tutorState.messages.push({ role: "assistant", content: `❌ 请求出错：${e.message}\n（可以检查 API Key / 余额后重试）` });
+      aiMsg.content = `❌ 请求出错：${e.message}\n（可以检查 API Key / 余额后重试）`;
+      aiMsg.streaming = false;
     } finally {
       tutorState.loading = false;
       renderTutorBody();
@@ -2641,14 +2943,97 @@
   }
 
   function goIdx(i) {
+    if (i < 0 || i >= filtered.length) return;
     curIdx = i;
+    showJump = false;
+    closeJumpSheet();
     multiDraft.clear();
     subReveal = false;
     lastAiGrade = null;
     renderQuiz();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function toggleJump() { showJump = !showJump; renderQuiz(); }
+  function openJumpSheet() {
+    if (!filtered.length) return;
+    jumpFilter = "all";
+    showJump = true;
+    renderJumpSheet();
+    const el = document.getElementById("sheetJump");
+    if (el) el.classList.add("open");
+    requestAnimationFrame(() => {
+      const curEl = document.querySelector("#jumpSheetGrid .j-dot.cur");
+      if (curEl && typeof curEl.scrollIntoView === "function") {
+        curEl.scrollIntoView({ block: "center", behavior: "instant" });
+      }
+    });
+  }
+
+  function closeJumpSheet() {
+    showJump = false;
+    const el = document.getElementById("sheetJump");
+    if (el) el.classList.remove("open");
+  }
+
+  function setJumpFilter(f) {
+    jumpFilter = f || "all";
+    renderJumpSheet();
+  }
+
+  function renderJumpSheet() {
+    const grid = document.getElementById("jumpSheetGrid");
+    const sub = document.getElementById("jumpSheetSub");
+    if (!grid) return;
+
+    let okCnt = 0;
+    let errCnt = 0;
+    let todoCnt = 0;
+    let starCnt = 0;
+    filtered.forEach((item) => {
+      const a = progress.answers[item.id];
+      if (!a) todoCnt++;
+      else if (a.correct) okCnt++;
+      else errCnt++;
+      if (progress.stars[item.id]) starCnt++;
+    });
+
+    if (sub) {
+      sub.textContent = `共 ${filtered.length} 题 · 已对 ${okCnt} · 错题 ${errCnt} · 未做 ${todoCnt}`;
+    }
+
+    document.querySelectorAll("#jumpFilterPills .pill-toggle").forEach((btn) => {
+      const f = btn.getAttribute("data-jf");
+      btn.classList.toggle("on", f === jumpFilter);
+      if (f === "all") btn.textContent = `全部 ${filtered.length}`;
+      else if (f === "todo") btn.textContent = `未做 ${todoCnt}`;
+      else if (f === "wrong") btn.textContent = `错题 ${errCnt}`;
+      else if (f === "star") btn.textContent = `收藏 ${starCnt}`;
+    });
+
+    const items = [];
+    filtered.forEach((item, idx) => {
+      const a = progress.answers[item.id];
+      const starred = !!progress.stars[item.id];
+      if (jumpFilter === "todo" && a) return;
+      if (jumpFilter === "wrong" && !(a && !a.correct)) return;
+      if (jumpFilter === "star" && !starred) return;
+      let c = "j-dot";
+      if (idx === curIdx) c += " cur";
+      if (a) c += a.correct ? " ok" : " err";
+      if (starred) c += " starred";
+      items.push(`<button type="button" class="${c}" onclick="App.goIdx(${idx})">${item.num}</button>`);
+    });
+
+    grid.innerHTML = items.length
+      ? items.join("")
+      : `<div class="jump-empty-tip">当前分类下没有题目</div>`;
+  }
+
+  function toggleJump() {
+    const isOpen = document.getElementById("sheetJump")?.classList.contains("open");
+    if (isOpen) closeJumpSheet();
+    else openJumpSheet();
+  }
 
   async function toggleStar(id) {
     progress.starsMeta = progress.starsMeta || {};
@@ -4080,6 +4465,7 @@ D. 芽孢
     const cfg = readAICfgForm();
     Store.saveAIConfig(cfg);
     refreshAITopBadge();
+    refreshFastSingleAIBadge();
     closeModal("modalAICfg");
     if (document.getElementById("modalAI")?.classList.contains("open") && currentBank) {
       openEnhanceModal();
@@ -4226,10 +4612,10 @@ D. 芽孢
     deleteBankById, exportBankById,
     applyFilter, resetFilters, toggleRecite, toggleShuffle, toggleDedup, startMock50, toggleMobileFilters, renderQuiz,
     pickOpt, clearMultiDraft, submitMulti, submitBlank, revealSubjective, rateSubjective, aiGradeShort,
-    generateSingleAI, setTutorStyle, saveKillerToQuestion, saveKillerFlashcard,
+    generateSingleAI, setTutorStyle, saveKillerToQuestion, saveKillerFlashcard, saveQuestionToFlashcard, toggleFastSingleAI,
     runVariantTest, pickVariantOpt, closeVariantTest,
     openTutorSheet, closeTutorSheet, clearTutorChat, sendTutorMsg, saveTutorReplyToNote, copyTutorReply,
-    redoOne, move, goIdx, toggleJump, toggleStar, copyAskAI,
+    redoOne, move, goIdx, toggleJump, openJumpSheet, closeJumpSheet, setJumpFilter, toggleStar, copyAskAI,
     toggleFcTodo, renderFlashcard, flipFc, moveFc, markFc, addManualFlashcard,
     rebuildBasicPlanDays, openDay, jumpWrongQuiz, resetProgress,
     exportCurrentHTML, exportCurrentJSON,

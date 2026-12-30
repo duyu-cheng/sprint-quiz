@@ -119,6 +119,28 @@
     });
   }
 
+  const noThinkingRejectedEndpoints = new Set();
+
+  function getSuggestedFastModel(cfg) {
+    if (!cfg) return "";
+    if (cfg.fastModel && String(cfg.fastModel).trim()) return String(cfg.fastModel).trim();
+    const base = String(cfg.baseUrl || "");
+    const model = String(cfg.model || "");
+    if (/qianwen|dashscope/i.test(base) || /^qwen/i.test(model)) return "qwen-flash";
+    if (/bigmodel\.cn/i.test(base) || /^glm/i.test(model)) return "glm-4-flash";
+    if (/generativelanguage\.googleapis/i.test(base) || /^gemini/i.test(model)) return "gemini-2.5-flash";
+    if (/siliconflow/i.test(base)) return "Qwen/Qwen2.5-7B-Instruct";
+    return "";
+  }
+
+  function shouldDisableThinking(cfg, modelName, endpoint) {
+    if (noThinkingRejectedEndpoints.has(endpoint)) return false;
+    const base = String((cfg && cfg.baseUrl) || "");
+    const m = String(modelName || (cfg && cfg.model) || "");
+    if (/qwq|reasoner|thinking/i.test(m)) return false;
+    return /qianwen|dashscope/i.test(base) || /^qwen/i.test(m);
+  }
+
   async function chatCompletion(cfg, messages, opts) {
     const options = opts || {};
     if (!cfg || !cfg.baseUrl) throw new Error("请先在「AI 配置」中填写 Base URL");
@@ -128,16 +150,24 @@
     const headers = { "Content-Type": "application/json" };
     if (cfg.apiKey) headers["Authorization"] = "Bearer " + cfg.apiKey.trim();
 
-    const body = {
-      model: options.modelOverride || cfg.model || "deepseek-chat",
-      messages,
-      temperature: options.temperature ?? 0.3
+    const modelName = options.modelOverride || cfg.model || "deepseek-chat";
+    const buildBody = (allowNoThink) => {
+      const b = {
+        model: modelName,
+        messages,
+        temperature: options.temperature ?? 0.3
+      };
+      if (options.maxTokens) b.max_tokens = options.maxTokens;
+      if (allowNoThink && shouldDisableThinking(cfg, modelName, endpoint)) {
+        b.enable_thinking = false;
+      }
+      return b;
     };
-    if (options.maxTokens) body.max_tokens = options.maxTokens;
 
     const maxRetries = options.retries ?? 2;
-    const timeoutMs = options.timeoutMs ?? 65000;
+    const timeoutMs = options.timeoutMs ?? 45000;
     let lastErr = null;
+    let triedNoThinkFallback = false;
 
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (options.signal && options.signal.aborted) {
@@ -147,6 +177,7 @@
       const onParentAbort = () => ctrl.abort();
       if (options.signal) options.signal.addEventListener("abort", onParentAbort, { once: true });
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      const body = buildBody(!triedNoThinkFallback);
 
       try {
         const resp = await fetch(endpoint, {
@@ -164,6 +195,12 @@
             const j = await resp.json();
             errMsg += " - " + (j.error?.message || j.message || JSON.stringify(j).slice(0, 180));
           } catch (e) {}
+          if (resp.status === 400 && body.enable_thinking === false && !triedNoThinkFallback) {
+            noThinkingRejectedEndpoints.add(endpoint);
+            triedNoThinkFallback = true;
+            attempt--;
+            continue;
+          }
           const err = new Error("AI 接口返回错误：" + errMsg);
           // 鉴权/余额等确定性错误不重试
           if ([400, 401, 402, 403, 404].includes(resp.status)) throw err;
@@ -183,10 +220,10 @@
         const isTimeout = err.name === "AbortError";
         const retryable = isTimeout || err.retryable || err.name === "TypeError";
         lastErr = isTimeout
-          ? new Error("单批请求超时（网络较慢），正在自动重试...")
+          ? new Error("请求超时（网络较慢），正在自动重试...")
           : err;
         if (retryable && attempt < maxRetries) {
-          await sleepMs(1200 * (attempt + 1), options.signal);
+          await sleepMs(900 * (attempt + 1), options.signal);
           continue;
         }
         if (err.name === "TypeError") {
@@ -196,6 +233,225 @@
       }
     }
     throw lastErr || new Error("AI 请求失败");
+  }
+
+  /**
+   * 流式 SSE 请求（单题精讲 & 多轮追问专用：0.8~1.5s 出首字，卡顿自动回退非流式）
+   */
+  async function chatCompletionStream(cfg, messages, opts) {
+    const options = opts || {};
+    if (!cfg || !cfg.baseUrl) throw new Error("请先在「AI 配置」中填写 Base URL");
+    if (!cfg.apiKey && cfg.preset !== "ollama") throw new Error("请先在「AI 配置」中填写你的 API Key");
+
+    const endpoint = cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
+    const headers = { "Content-Type": "application/json", "Accept": "text/event-stream, application/json" };
+    if (cfg.apiKey) headers["Authorization"] = "Bearer " + cfg.apiKey.trim();
+
+    const modelName = options.modelOverride || cfg.model || "deepseek-chat";
+    const stallTimeoutMs = options.stallTimeoutMs ?? 20000;
+    const onDelta = typeof options.onDelta === "function" ? options.onDelta : null;
+
+    const doStreamAttempt = async (allowNoThink) => {
+      const body = {
+        model: modelName,
+        messages,
+        temperature: options.temperature ?? 0.3,
+        stream: true
+      };
+      if (options.maxTokens) body.max_tokens = options.maxTokens;
+      if (allowNoThink && shouldDisableThinking(cfg, modelName, endpoint)) {
+        body.enable_thinking = false;
+      }
+
+      const ctrl = new AbortController();
+      const onParentAbort = () => ctrl.abort();
+      if (options.signal) options.signal.addEventListener("abort", onParentAbort, { once: true });
+
+      let stallTimer = null;
+      const resetStall = () => {
+        if (stallTimer) clearTimeout(stallTimer);
+        stallTimer = setTimeout(() => ctrl.abort(), stallTimeoutMs);
+      };
+      resetStall();
+
+      try {
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+          signal: ctrl.signal
+        });
+
+        if (!resp.ok) {
+          let errMsg = `HTTP ${resp.status}`;
+          try {
+            const j = await resp.json();
+            errMsg += " - " + (j.error?.message || j.message || JSON.stringify(j).slice(0, 180));
+          } catch (e) {}
+          if (resp.status === 400 && body.enable_thinking === false) {
+            noThinkingRejectedEndpoints.add(endpoint);
+            return { retryNoThink: true };
+          }
+          const err = new Error("AI 接口返回错误：" + errMsg);
+          if ([400, 401, 402, 403, 404].includes(resp.status)) err.fatal = true;
+          throw err;
+        }
+
+        const ctype = (resp.headers.get("content-type") || "").toLowerCase();
+        // 部分中转忽略 stream:true 直接返回 JSON，无缝兼容
+        if (ctype.includes("application/json") || !resp.body || typeof resp.body.getReader !== "function") {
+          const data = await resp.json();
+          const content = data?.choices?.[0]?.message?.content || "";
+          if (!content) throw new Error("AI 返回内容为空");
+          if (onDelta) onDelta(content, content);
+          return { text: content };
+        }
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buf = "";
+        let full = "";
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          resetStall();
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split(/\r?\n/);
+          buf = lines.pop() || "";
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line || line.startsWith(":")) continue;
+            if (!line.startsWith("data:")) continue;
+            const payload = line.slice(5).trim();
+            if (!payload || payload === "[DONE]") continue;
+            try {
+              const obj = JSON.parse(payload);
+              const piece = obj?.choices?.[0]?.delta?.content;
+              if (typeof piece === "string" && piece.length) {
+                full += piece;
+                if (onDelta) onDelta(piece, full);
+              }
+            } catch (_) {}
+          }
+        }
+        // 处理流末尾残余行
+        if (buf.trim().startsWith("data:")) {
+          const payload = buf.trim().slice(5).trim();
+          if (payload && payload !== "[DONE]") {
+            try {
+              const obj = JSON.parse(payload);
+              const piece = obj?.choices?.[0]?.delta?.content;
+              if (typeof piece === "string" && piece.length) {
+                full += piece;
+                if (onDelta) onDelta(piece, full);
+              }
+            } catch (_) {}
+          }
+        }
+        if (!full.trim()) throw new Error("AI 流式返回为空");
+        return { text: full };
+      } finally {
+        if (stallTimer) clearTimeout(stallTimer);
+        if (options.signal) options.signal.removeEventListener("abort", onParentAbort);
+      }
+    };
+
+    try {
+      const r1 = await doStreamAttempt(true);
+      if (r1 && r1.retryNoThink) {
+        const r2 = await doStreamAttempt(false);
+        return r2.text;
+      }
+      return r1.text;
+    } catch (err) {
+      if (options.signal && options.signal.aborted) throw new Error("已手动停止 AI 任务");
+      if (err && err.fatal) throw err;
+      // 某些中转或弱网下流式失败，无缝降级为普通请求（保留超时收紧）
+      return await chatCompletion(cfg, messages, Object.assign({}, options, {
+        retries: 1,
+        timeoutMs: Math.min(options.timeoutMs || 32000, 35000)
+      }));
+    }
+  }
+
+  function decodePartialJsonString(src, startIdx) {
+    let out = "";
+    let i = startIdx;
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '"') return { value: out, end: i + 1, complete: true };
+      if (ch === "\\") {
+        if (i + 1 >= src.length) return { value: out, end: src.length, complete: false };
+        const nx = src[i + 1];
+        if (nx === "n") { out += "\n"; i += 2; }
+        else if (nx === "r") { i += 2; }
+        else if (nx === "t") { out += "\t"; i += 2; }
+        else if (nx === '"' || nx === "\\" || nx === "/") { out += nx; i += 2; }
+        else if (nx === "u" && i + 5 < src.length) {
+          const hex = src.slice(i + 2, i + 6);
+          const code = parseInt(hex, 16);
+          out += isNaN(code) ? "" : String.fromCharCode(code);
+          i += 6;
+        } else {
+          out += nx;
+          i += 2;
+        }
+      } else {
+        out += ch;
+        i++;
+      }
+    }
+    return { value: out, end: i, complete: false };
+  }
+
+  function extractPartialKillerFields(rawText) {
+    const s = String(rawText || "");
+    const res = {
+      killer: "",
+      plain: "",
+      snipe: "",
+      masterTen: [],
+      refAns: "",
+      ansMatch: true,
+      confidence: "高",
+      warn: ""
+    };
+
+    const strField = (key) => {
+      const re = new RegExp(`"${key}"\\s*:\\s*"`);
+      const m = re.exec(s);
+      if (!m) return "";
+      return decodePartialJsonString(s, m.index + m[0].length).value;
+    };
+
+    res.killer = strField("killer");
+    res.plain = strField("plain");
+    res.snipe = strField("snipe");
+    res.refAns = strField("refAns");
+    res.confidence = strField("confidence") || "高";
+    res.warn = strField("warn");
+
+    const am = /"ansMatch"\s*:\s*(true|false)/.exec(s);
+    if (am) res.ansMatch = am[1] === "true";
+
+    const mt = /"masterTen"\s*:\s*\[/.exec(s);
+    if (mt) {
+      let i = mt.index + mt[0].length;
+      while (i < s.length) {
+        while (i < s.length && /[\s,]/.test(s[i])) i++;
+        if (i >= s.length || s[i] === "]") break;
+        if (s[i] === '"') {
+          const dec = decodePartialJsonString(s, i + 1);
+          if (dec.value.trim()) res.masterTen.push(dec.value.trim());
+          i = dec.end;
+          if (!dec.complete) break;
+        } else {
+          break;
+        }
+      }
+    }
+    return res;
   }
 
   async function testConnection(cfg) {
@@ -573,7 +829,7 @@
   }
 
   /**
-   * 3. 懒加载单题「4 格秒懂 AI 精讲」（反枯燥 + 错选狙击 + 做一通十 + 闪卡素材）
+   * 3. 懒加载单题「4 格秒懂 AI 精讲」（流式逐格渲染 + 精简去冗余 token + 关思考链）
    */
   async function explainQuestionKiller(q, bankName, cfg, opts = {}) {
     const styleObj = TUTOR_STYLES[opts.style] || TUTOR_STYLES.killer;
@@ -581,48 +837,114 @@
     const isWrong = !!(userChoice && q.ans && String(userChoice).toUpperCase() !== String(q.ans).toUpperCase());
 
     const sysPrompt = `${styleObj.tone}
-请针对下面这道高校试题，输出「4 格秒懂精讲卡片」，严格只返回合法 JSON（绝对禁止输出任何长篇官话散文）：
+针对下面这道高校试题，输出「4 格秒懂精讲」，严格只返回合法 JSON（按以下字段顺序输出，禁止任何长篇废话）：
 {
-  "refAns": "你独立推导出的正确答案（单选如A，多选如ACD，判断填A或B，填空/简答给精炼核心答案）",
-  "ansMatch": true或false（你推导的答案与题库标答是否一致；若原题库无标答则为true）,
-  "confidence": "高"或"中"或"低",
-  "killer": "⚡ 秒杀大招（≤28字！看到题干哪1~2个关键词直接锁死什么答案，或超顺口口诀）",
-  "plain": "🧠 一句人话（≤68字！禁止复制教科书定义！用生动的生活类比/画面感或极简箭头，一眼讲透为什么选这个答案）",
+  "killer": "⚡ 秒杀大招（≤28字！点出题干1~2个得分关键词直接锁答案或顺口口诀）",
+  "plain": "🧠 一句人话（≤65字！禁止抄教科书定义！用生活类比/画面感或极简箭头讲透原因）",
   "snipe": "${isWrong
-    ? `🎯 狙击错选 ${userChoice}（≤55字！只聚焦对比学生选错的 ${userChoice} 和正确答案的 1 个本质区别，别把其他无关选项全念一遍）`
-    : "🎯 防坑排雷（≤55字！指出全班最容易误选的 1 个强干扰项以及怎么一眼排掉它）"}",
+    ? `🎯 狙击错选 ${userChoice}（≤52字！只聚焦对比 ${userChoice} 与正确答案的1个本质区别）`
+    : "🎯 防坑排雷（≤52字！点出最易误选的1个干扰项及排除法）"}",
   "masterTen": [
-    "换考法1（≤34字，必须带答案！格式：问「...」→ 秒选【...】）",
-    "换考法2（≤34字，必须带答案！把这道题同一家族的其他高频考法一次打包送给学生）"
+    "换考法1（≤32字带答案：问「...」→ 秒选【...】）",
+    "换考法2（≤32字带答案：同考点高频考法）"
   ],
-  "cardFront": "适合做成记忆闪卡正面的简短设问或对比（≤28字）",
-  "cardBack": "适合闪卡背面的口诀与通十结论（≤85字，可带换行）",
-  "warn": "若原题库标答明显有误或题目存在争议，用≤40字提醒；无问题必须为空串"
+  "refAns": "你推导的答案（单选A/多选ACD/判断A或B/填空简答核心答案）",
+  "ansMatch": true或false（与题库标答是否一致；无标答填true）,
+  "confidence": "高"或"中"或"低",
+  "warn": "原标答明显有误/有争议才写（≤38字），无问题填空串"
 }
-只输出合法 JSON 对象，不要加 Markdown 以外的任何前后废话。`;
+只输出 JSON 对象，不要任何前后多余文字。`;
 
-    const content = await chatCompletion(
-      cfg,
-      [
-        { role: "system", content: sysPrompt },
-        { role: "user", content: formatQuestionContext(q, bankName, userChoice) }
-      ],
-      { temperature: 0.35 }
-    );
-    const parsed = safeParseJSON(content);
+    const messages = [
+      { role: "system", content: sysPrompt },
+      { role: "user", content: formatQuestionContext(q, bankName, userChoice) }
+    ];
+
+    const callOpts = {
+      temperature: 0.35,
+      maxTokens: 560,
+      modelOverride: opts.modelOverride || "",
+      signal: opts.signal
+    };
+
+    const buildCardBack = (killer, plain, snipe, masterTen) => {
+      const lines = [];
+      if (killer) lines.push(`⚡ 秒杀大招：${killer}`);
+      if (plain) lines.push(`🧠 一句人话：${plain}`);
+      if (snipe) lines.push(`🎯 防坑排雷：${snipe}`);
+      if (Array.isArray(masterTen) && masterTen.length) {
+        lines.push("🚀 做一通十：");
+        masterTen.forEach((t) => lines.push(`• ${t}`));
+      }
+      return lines.join("\n").trim();
+    };
+
+    let content = "";
+    if (typeof opts.onPartial === "function") {
+      let lastEmit = 0;
+      content = await chatCompletionStream(cfg, messages, Object.assign({}, callOpts, {
+        stallTimeoutMs: 18000,
+        onDelta: (_piece, full) => {
+          const now = Date.now();
+          if (now - lastEmit < 75) return;
+          lastEmit = now;
+          const partial = extractPartialKillerFields(full);
+          if (partial.killer || partial.plain || partial.snipe || partial.masterTen.length) {
+            opts.onPartial({
+              streaming: true,
+              style: styleObj.id,
+              styleShort: styleObj.short,
+              userChoice: isWrong ? userChoice : "",
+              refAns: partial.refAns || q.ans || "",
+              ansMatch: partial.ansMatch,
+              confidence: partial.confidence || "高",
+              killer: partial.killer,
+              plain: partial.plain,
+              snipe: partial.snipe,
+              masterTen: partial.masterTen,
+              cardFront: "",
+              cardBack: "",
+              warn: partial.warn
+            });
+          }
+        }
+      }));
+    } else {
+      content = await chatCompletion(cfg, messages, Object.assign({}, callOpts, {
+        timeoutMs: 32000,
+        retries: 1
+      }));
+    }
+
+    let parsed = null;
+    try {
+      parsed = safeParseJSON(content);
+    } catch (_) {
+      // 若偶发被截断或末尾括号缺失，降级使用字段提取器兜底，绝不让用户白等！
+      parsed = extractPartialKillerFields(content);
+      if (!parsed.killer && !parsed.plain) throw new Error("AI 返回格式异常，请重试");
+    }
+
+    const killer = String(parsed.killer || "").trim();
+    const plain = String(parsed.plain || "").trim();
+    const snipe = String(parsed.snipe || "").trim();
+    const masterTen = Array.isArray(parsed.masterTen) ? parsed.masterTen.map((s) => String(s).trim()).filter(Boolean) : [];
+    const fallbackFront = (q.cue && q.cue.length >= 5) ? q.cue : String(q.stem || "").replace(/\s+/g, " ").trim().slice(0, 40);
+
     return {
+      streaming: false,
       style: styleObj.id,
       styleShort: styleObj.short,
       userChoice: isWrong ? userChoice : "",
       refAns: String(parsed.refAns || q.ans || "").trim(),
       ansMatch: parsed.ansMatch !== false,
       confidence: String(parsed.confidence || "高").trim(),
-      killer: String(parsed.killer || "").trim(),
-      plain: String(parsed.plain || "").trim(),
-      snipe: String(parsed.snipe || "").trim(),
-      masterTen: Array.isArray(parsed.masterTen) ? parsed.masterTen.map((s) => String(s).trim()).filter(Boolean) : [],
-      cardFront: String(parsed.cardFront || "").trim(),
-      cardBack: String(parsed.cardBack || "").trim(),
+      killer,
+      plain,
+      snipe,
+      masterTen,
+      cardFront: String(parsed.cardFront || fallbackFront).trim(),
+      cardBack: String(parsed.cardBack || buildCardBack(killer, plain, snipe, masterTen)).trim(),
       warn: String(parsed.warn || "").trim()
     };
   }
@@ -686,7 +1008,28 @@ ${formatQuestionContext(q, bankName, opts.userChoice || "")}${killerCtx}`;
     });
     messages.push({ role: "user", content: userMsg });
 
-    return await chatCompletion(cfg, messages, { temperature: 0.45 });
+    if (typeof opts.onPartial === "function") {
+      let lastEmit = 0;
+      return await chatCompletionStream(cfg, messages, {
+        temperature: 0.45,
+        maxTokens: 450,
+        modelOverride: opts.modelOverride || "",
+        stallTimeoutMs: 18000,
+        onDelta: (_piece, full) => {
+          const now = Date.now();
+          if (now - lastEmit < 65) return;
+          lastEmit = now;
+          opts.onPartial(full);
+        }
+      });
+    }
+    return await chatCompletion(cfg, messages, {
+      temperature: 0.45,
+      maxTokens: 450,
+      modelOverride: opts.modelOverride || "",
+      timeoutMs: 30000,
+      retries: 1
+    });
   }
 
   /**
@@ -854,6 +1197,7 @@ ${JSON.stringify(slice)}`;
   global.AppAI = {
     PRESETS,
     TUTOR_STYLES,
+    getSuggestedFastModel,
     safeParseJSON,
     testConnection,
     extractQuestionsWithAI,

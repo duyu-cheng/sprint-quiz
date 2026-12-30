@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.12",
-  "webVersionCode": 52,
+  "webVersion": "4.13",
+  "webVersionCode": 53,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 重磅升级「平板 HD 专属自适应」：横屏自动切换左侧独立猫头鹰导航栏（零遮挡）+ 首页/题库/我的双栏排布 + 刷题页答完自动展开「左题右解」分栏，看题看 AI 精讲无需上下翻滚！\n2. 平板竖屏升级居中精致画布 + 悬浮圆角胶囊导航，手机端保持原汁原味手感。",
+  "changelog": "1. 修复保存 AI 精讲笔记/收进闪卡/云同步后跳回第 1 题的问题，刷题进度稳如泰山。\n2. 刷题页顶栏题号升级为「1/N ▾」直达题卡胶囊，打开带状态筛选且点完题号自动关闭收起。\n3. 新增解析栏「⚡ 存为闪卡」极简一键生成题眼/秒选闪卡，与 AI 精讲完整闪卡清晰分工。\n4. 单题 AI 补精讲全面提速（精简冗余输出 + 自动关千问思考链 + 新增单题极速模型开关），生成完毕一次性清晰呈现零闪烁。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "f2177deb322ee3b7829f421af56968c2c46420f9dd7f2971e5ee0faaffb7ad71",
-      "size": 53330
+      "sha256": "f655d35e4c8ccbccb635431bca3d5ec4635b5e16c9b472f17e10d83110374ffe",
+      "size": 55526
     },
     {
       "path": "manifest.webmanifest",
@@ -19,8 +19,8 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "e899b6c14ff3921b7a10e9c4443a61c89f99c788888e0a3e48f3a93c6091865b",
-      "size": 82284
+      "sha256": "6fa4059132a006100593b016e9c3dff4d1474dc685fbdf84cedb70f43bbafab6",
+      "size": 85269
     },
     {
       "path": "js/store.js",
@@ -34,8 +34,8 @@
     },
     {
       "path": "js/ai.js",
-      "sha256": "f32ccf7240d53864c3b08b3ef3abf4eb221925557935c5982aad2f6459ac60bd",
-      "size": 37179
+      "sha256": "bfd7929aaaf39d9368835314b3dc377ed602622a11e6746898aae8d4b24b0fb4",
+      "size": 49171
     },
     {
       "path": "js/exporter.js",
@@ -49,8 +49,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "393ff6530eccf9d4a93acac91e3129b9f72994bcb850b3c635f60742d2610a8a",
-      "size": 184951
+      "sha256": "17416b4f35ea6f2e252adb9f25fbbf4205bb76171a43f7bb076e7b72895fe53d",
+      "size": 201606
     },
     {
       "path": "banks/manifest.json",
