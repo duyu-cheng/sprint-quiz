@@ -1,15 +1,15 @@
 {
-  "webVersion": "4.7",
-  "webVersionCode": 47,
+  "webVersion": "4.8",
+  "webVersionCode": 48,
   "minApkVersionCode": 31,
-  "latestApkVersionCode": 34,
-  "latestApkVersionName": "3.1.3",
-  "apkDownloadUrl": "https://fastly.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 全新换装：纯白底软萌线稿猫头鹰桌面图标，轻盈清爽融入手机桌面。\n2. 新增「章节随时重命名 / 合并」：按章刷题页点右侧 ✎ 即可把杂乱章名改成自己喜欢的名字；追加导题支持直接指定归入章节。\n3. 解析器自动过滤「共XX题/依据原题/答案速查表」等副标题噪音。",
+  "latestApkVersionCode": 35,
+  "latestApkVersionName": "3.1.4",
+  "apkDownloadUrl": "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
+  "changelog": "1. 升级 7 源实时免缓存热更新引擎：新增腾讯云 EdgeOne / gh-proxy 国内直连通道，彻底解决此前免费 CDN 12 小时缓存延迟问题，新版本 1 分钟内直达手机。\n2. 全新纯白底软萌线稿猫头鹰桌面图标 + 章节随时重命名/合并 + 追加导题指定章节。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "441e1b859ec729c8f1f9a49ce74f98269ee9b787ce1a905bc65e13f6338ffa87",
+      "sha256": "cd3094756f6a4068450934c5f0d8aec937c62a62579f6d67e317c5716e762608",
       "size": 50338
     },
     {
@@ -44,8 +44,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "d89913ef8732361bc7a52f010a79a09ce56df600c5b8be0578bd437c6a5d88cf",
-      "size": 170682
+      "sha256": "5559c51f62af6faa19949767c119bc743f7296b7e405a74068f5828b5c6f33e0",
+      "size": 171729
     },
     {
       "path": "banks/manifest.json",

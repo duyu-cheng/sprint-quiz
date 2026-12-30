@@ -9,13 +9,17 @@
   const AI = global.AppAI;
   const Exporter = global.AppExporter;
 
-  const APP_WEB_VERSION = "4.7";
-  const APP_WEB_VERSION_CODE = 47;
+  const APP_WEB_VERSION = "4.8";
+  const APP_WEB_VERSION_CODE = 48;
+  const DEFAULT_APK_URL = "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
+    "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/ota-manifest.json",
+    "https://gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/ota-manifest.json",
+    "https://ghproxy.net/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/ota-manifest.json",
     "https://duyu-cheng.github.io/sprint-quiz/ota-manifest.json",
     "https://fastly.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/ota-manifest.json",
-    "https://gcore.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/ota-manifest.json",
-    "https://cdn.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/ota-manifest.json"
+    "https://cdn.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/ota-manifest.json",
+    "https://gcore.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/ota-manifest.json"
   ];
   let pendingBackupPayload = null;
   let otaPendingInfo = null; // { version, changelog } when OTA downloaded and waiting reload
@@ -781,7 +785,7 @@
   }
 
   function openApkDownloadUrl(url) {
-    const target = url || "https://fastly.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
+    const target = url || DEFAULT_APK_URL;
     if (global.AndroidBridge && typeof global.AndroidBridge.openExternalUrl === "function") {
       global.AndroidBridge.openExternalUrl(target);
       return;
@@ -847,7 +851,7 @@
     }
 
     if (ev.status === "apk_required") {
-      const apkUrl = ev.apkDownloadUrl || "https://fastly.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
+      const apkUrl = ev.apkDownloadUrl || DEFAULT_APK_URL;
       if (manual) {
         openUpdateSheet(`🚀 发现新版 App v${ev.latestApkVersionName || ""}`, `
           <div class="update-warn-card">
@@ -886,16 +890,37 @@
     const urls = isOfflineApkHost()
       ? REMOTE_OTA_MANIFESTS
       : ["ota-manifest.json", ...REMOTE_OTA_MANIFESTS];
-    for (const u of urls) {
-      try {
-        const sep = u.includes("?") ? "&" : "?";
-        const resp = await fetch(u + sep + "t=" + Date.now(), { cache: "no-store" });
-        if (resp.ok) {
+    const results = await Promise.allSettled(
+      urls.map(async (u) => {
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 6000) : null;
+        try {
+          const sep = u.includes("?") ? "&" : "?";
+          const resp = await fetch(u + sep + "t=" + Date.now(), {
+            cache: "no-store",
+            signal: ctrl ? ctrl.signal : undefined
+          });
+          if (!resp.ok) return null;
           const data = await resp.json();
-          if (data && data.webVersionCode) return data;
+          return data && data.webVersionCode ? data : null;
+        } finally {
+          if (timer) clearTimeout(timer);
         }
-      } catch (e) {}
+      })
+    );
+    let best = null;
+    let bestScore = -1;
+    for (const r of results) {
+      if (r.status === "fulfilled" && r.value) {
+        const d = r.value;
+        const score = Number(d.webVersionCode || 0) * 10000 + Number(d.latestApkVersionCode || 0);
+        if (score > bestScore) {
+          bestScore = score;
+          best = d;
+        }
+      }
     }
+    if (best) return best;
     throw new Error("当前离线或网络超时，请联网后再试");
   }
 
