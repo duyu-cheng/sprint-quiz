@@ -2,10 +2,10 @@
   "webVersion": "4.6",
   "webVersionCode": 46,
   "minApkVersionCode": 31,
-  "latestApkVersionCode": 32,
-  "latestApkVersionName": "3.1.1",
-  "apkDownloadUrl": "https://iridescent-sunflower-619188.netlify.app/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 解析引擎重磅升级：完整支持「无题号题目」（前瞻识别题干+A选项），不再漏题。\n2. 精准提取答案字母：自动剥离括号内专业缩写如 E (CD28) / B (CD3) / A (BCR)，彻底杜绝单选变假多选。\n3. 智能识别 Word 无“第X章”前缀的纯章名与答案后注释行。",
+  "latestApkVersionCode": 33,
+  "latestApkVersionName": "3.1.2",
+  "apkDownloadUrl": "https://fastly.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
+  "changelog": "1. 内置 v4.6 解析引擎：完整支持无题号题目（不再漏题）、自动剥离答案括号缩写如 E (CD28) 不再变假多选、智能识别 17 章等无前缀章名。\n2. 升级 4 源并行免梯子热更新引擎（GitHub Pages + 3 条国内免梯子 CDN），彻底告别部署积分限制，以后永免重装。",
   "files": [
     {
       "path": "index.html",
@@ -44,8 +44,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "9fd9479660ee21e92eb0cdd2c589924c8d7379cde284e38725e9c16885299d4c",
-      "size": 168404
+      "sha256": "0cc04107453f8b43a51d43d05b263d63395ed98cf35716b7477887d21a576f99",
+      "size": 168601
     },
     {
       "path": "banks/manifest.json",

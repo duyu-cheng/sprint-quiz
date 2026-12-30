@@ -12,8 +12,10 @@
   const APP_WEB_VERSION = "4.6";
   const APP_WEB_VERSION_CODE = 46;
   const REMOTE_OTA_MANIFESTS = [
-    "https://iridescent-sunflower-619188.netlify.app/ota-manifest.json",
-    "https://duyu-cheng.github.io/sprint-quiz/ota-manifest.json"
+    "https://duyu-cheng.github.io/sprint-quiz/ota-manifest.json",
+    "https://fastly.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/ota-manifest.json",
+    "https://gcore.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/ota-manifest.json",
+    "https://cdn.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/ota-manifest.json"
   ];
   let pendingBackupPayload = null;
   let otaPendingInfo = null; // { version, changelog } when OTA downloaded and waiting reload
@@ -779,7 +781,7 @@
   }
 
   function openApkDownloadUrl(url) {
-    const target = url || "https://iridescent-sunflower-619188.netlify.app/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
+    const target = url || "https://fastly.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
     if (global.AndroidBridge && typeof global.AndroidBridge.openExternalUrl === "function") {
       global.AndroidBridge.openExternalUrl(target);
       return;
@@ -845,7 +847,7 @@
     }
 
     if (ev.status === "apk_required") {
-      const apkUrl = ev.apkDownloadUrl || "https://iridescent-sunflower-619188.netlify.app/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
+      const apkUrl = ev.apkDownloadUrl || "https://fastly.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
       if (manual) {
         openUpdateSheet(`🚀 发现新版 App v${ev.latestApkVersionName || ""}`, `
           <div class="update-warn-card">
