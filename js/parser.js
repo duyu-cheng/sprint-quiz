@@ -429,8 +429,9 @@
     function looksLikeChapterHeading(s) {
       const t = String(s || "").trim();
       if (t.length < 2 || t.length > 24) return false;
-      if (/[？?。；;!！:：,，]/.test(t)) return false;
+      if (/[？?。；;!！:：,，|｜]/.test(t)) return false;
       if (/_{2,}|[（(]\s*[）)]|【\s*】/.test(t)) return false;
+      if (/共\s*\d+\s*题|依据原题|含参考答案|原文整理|答案速查表|参考答案表|标准答案表|答案汇总/.test(t)) return false;
       if (/(?:是|有|为|指|包括|称为|属于|除外|有关|无关|下列|关于|哪项|哪种|哪些|叙述|描述|特点|区别|作用|原因|功能|错误|正确)$/.test(t)) return false;
       if (/^(?:下列|关于|有关|哪项|哪种|哪些|下述|以下|属于|不属于|下列哪)/.test(t)) return false;
       if (isAnyOptionLine(t) || noteLineRe.test(t) || ansLineRe.test(t) || ansLineLooseRe.test(t)) return false;
@@ -972,7 +973,7 @@
         const doc = new DOMParser().parseFromString(htmlRes.value, "text/html");
         doc.querySelectorAll("h1,h2,h3").forEach((h) => {
           const txt = cleanStr(normalizeFullWidth(h.textContent || ""));
-          if (txt.length >= 2 && txt.length <= 28 && !/(?:题库|复习整理|习题集|期末冲刺)$/.test(txt)) {
+          if (txt.length >= 2 && txt.length <= 28 && !/(?:题库|复习整理|习题集|期末冲刺|答案速查表|参考答案表|依据原题|共\s*\d+\s*题)$/.test(txt) && !/[|｜]/.test(txt)) {
             headingSet.add(txt);
           }
         });

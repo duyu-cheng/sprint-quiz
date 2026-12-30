@@ -9,8 +9,8 @@
   const AI = global.AppAI;
   const Exporter = global.AppExporter;
 
-  const APP_WEB_VERSION = "4.6";
-  const APP_WEB_VERSION_CODE = 46;
+  const APP_WEB_VERSION = "4.7";
+  const APP_WEB_VERSION_CODE = 47;
   const REMOTE_OTA_MANIFESTS = [
     "https://duyu-cheng.github.io/sprint-quiz/ota-manifest.json",
     "https://fastly.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/ota-manifest.json",
@@ -1242,14 +1242,49 @@
       const ok = list.filter((q) => progress.answers[q.id]?.correct).length;
       const pct = list.length ? Math.round((done / list.length) * 100) : 0;
       const safeC = c.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-      return `<button class="chap-card" onclick="App.openChapterPure('${safeC}')">
+      return `<div class="chap-card" role="button" tabindex="0" onclick="App.openChapterPure('${safeC}')">
         <div class="chap-card-top">
           <span class="chap-card-name">${esc(c)}</span>
-          <span class="chap-card-cnt">${done}/${list.length} 题（对 ${ok}）</span>
+          <div class="chap-card-right">
+            <span class="chap-card-cnt">${done}/${list.length} 题（对 ${ok}）</span>
+            <button type="button" class="chap-rename-btn" onclick="event.stopPropagation();App.renameChapter('${safeC}')" title="重命名或合并章节" aria-label="重命名章节">✎</button>
+          </div>
         </div>
         <div class="chap-card-bar"><div style="width:${pct}%"></div></div>
-      </button>`;
+      </div>`;
     }).join("");
+  }
+
+  async function renameChapter(oldName) {
+    if (!currentBank) return;
+    const existingChaps = new Set((currentBank.questions || []).map((q) => q.chapter));
+    const next = prompt(`修改章节名称（输入已有章节名将自动合并）：`, oldName);
+    if (next == null) return;
+    const trimmed = next.trim();
+    if (!trimmed) { toast("章节名称不能为空"); return; }
+    if (trimmed === oldName) return;
+
+    const isMerge = existingChaps.has(trimmed);
+    let changed = 0;
+    (currentBank.questions || []).forEach((q) => {
+      if (q.chapter === oldName) {
+        q.chapter = trimmed;
+        changed++;
+      }
+    });
+    if (Array.isArray(currentBank.plan)) {
+      currentBank.plan.forEach((p) => {
+        if (p && typeof p.title === "string" && p.title.includes(oldName)) {
+          p.title = p.title.split(oldName).join(trimmed);
+        }
+      });
+    }
+    await Store.saveBank(currentBank);
+    initFilters();
+    renderHubChapters();
+    if (activeTabName === "wrong") renderWrong();
+    if (activeTabName === "plan") renderPlan();
+    toast(isMerge ? `✅ 已将 ${changed} 题合并至《${trimmed}》` : `✅ 章节已改名为《${trimmed}》（共 ${changed} 题）`);
   }
 
   function syncHubFilterCount() {
@@ -3257,6 +3292,10 @@
       ? `➕ 向《${currentBank.name}》追加题目`
       : "📥 导入新题库";
     document.getElementById("importMetaForm").style.display = importAppendMode ? "none" : "";
+    const appChapWrap = document.getElementById("appendChapterForm");
+    const appChapInp = document.getElementById("impAppendChapter");
+    if (appChapWrap) appChapWrap.style.display = importAppendMode ? "" : "none";
+    if (appChapInp) appChapInp.value = "";
     document.getElementById("importPreviewArea").style.display = "none";
     document.getElementById("btnSaveImport").style.display = "none";
     document.getElementById("btnSaveAndAI").style.display = "none";
@@ -3465,7 +3504,11 @@ D. 芽孢
     const targetDays = parseInt(document.getElementById("impTargetDays").value, 10) || 7;
 
     if (importAppendMode && currentBank) {
-      const merged = currentBank.questions.concat(pendingParse.questions);
+      const customChap = (document.getElementById("impAppendChapter")?.value || "").trim();
+      const toAppend = pendingParse.questions.map((q) => (
+        customChap ? Object.assign({}, q, { chapter: customChap }) : q
+      ));
+      const merged = currentBank.questions.concat(toAppend);
       currentBank.questions = Parser.postProcessQuestions(merged, currentBank.targetDays || targetDays);
       if (pendingParse.flashcards && pendingParse.flashcards.length) {
         currentBank.flashcards = (currentBank.flashcards || []).concat(pendingParse.flashcards);
@@ -3473,8 +3516,10 @@ D. 芽孢
       currentBank.plan = Parser.generateBasicPlan(currentBank.questions, currentBank.targetDays || targetDays);
       await Store.saveBank(currentBank);
       closeModal("modalImport");
-      await openBank(currentBank.id, "quiz");
-      toast(`✅ 已追加 ${pendingParse.questions.length} 道新题！`);
+      await openBank(currentBank.id, "chapters");
+      toast(customChap
+        ? `✅ 已追加 ${toAppend.length} 道新题至《${customChap}》！`
+        : `✅ 已追加 ${toAppend.length} 道新题！`);
       return;
     }
 
@@ -3845,7 +3890,7 @@ D. 芽孢
     openBankPickerSheet, selectActiveBank, openBankActionsSheet, openCurrentBankActions, renameBankById, cleanImportedTitle,
     openBankManageQs, openBankAppendImport, openPublicBanksSheet, claimPublicBankUI, claimAllPublicBanksUI,
     openBank, openBankPure, openBankAndEnhance,
-    switchHubTab, switchTab, syncHubFilterCount, openChapterPure,
+    switchHubTab, switchTab, syncHubFilterCount, openChapterPure, renameChapter,
     enterPureQuiz, exitPureQuiz, openQuizSheet, closeQuizSheet,
     toggleCurrentStar, editCurrentQuestion, copyCurrentAskAI, redoCurrentQuestion,
     deleteBankById, exportBankById,

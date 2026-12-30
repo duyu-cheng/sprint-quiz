@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.6",
-  "webVersionCode": 46,
+  "webVersion": "4.7",
+  "webVersionCode": 47,
   "minApkVersionCode": 31,
-  "latestApkVersionCode": 33,
-  "latestApkVersionName": "3.1.2",
+  "latestApkVersionCode": 34,
+  "latestApkVersionName": "3.1.3",
   "apkDownloadUrl": "https://fastly.jsdelivr.net/gh/duyu-cheng/sprint-quiz@main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 内置 v4.6 解析引擎：完整支持无题号题目（不再漏题）、自动剥离答案括号缩写如 E (CD28) 不再变假多选、智能识别 17 章等无前缀章名。\n2. 升级 4 源并行免梯子热更新引擎（GitHub Pages + 3 条国内免梯子 CDN），彻底告别部署积分限制，以后永免重装。",
+  "changelog": "1. 全新换装：纯白底软萌线稿猫头鹰桌面图标，轻盈清爽融入手机桌面。\n2. 新增「章节随时重命名 / 合并」：按章刷题页点右侧 ✎ 即可把杂乱章名改成自己喜欢的名字；追加导题支持直接指定归入章节。\n3. 解析器自动过滤「共XX题/依据原题/答案速查表」等副标题噪音。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "74b5ec4e32deb4896a8b6b920488b1cd71063dcef040bfbba88abb6b3bd21c6a",
-      "size": 50005
+      "sha256": "441e1b859ec729c8f1f9a49ce74f98269ee9b787ce1a905bc65e13f6338ffa87",
+      "size": 50338
     },
     {
       "path": "manifest.webmanifest",
@@ -19,18 +19,18 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "6a1ac42050fc0f7fe6b35a303869b4eec463a06cedbcaa7e1fcec5c67836ce92",
-      "size": 73237
+      "sha256": "07bc814264ca5eaaa2830d0fb070626d71a3069fd87e1b6ecf07eb824ac96600",
+      "size": 73867
     },
     {
       "path": "js/store.js",
-      "sha256": "916a06d2d31d952bbca40f847782eaac1126e57b37b5822bc2b78ff2e481f147",
+      "sha256": "6cb1290306b1d8a8e0680b6b21d14be10b86f74100110b346284db0dbdaefe3a",
       "size": 24769
     },
     {
       "path": "js/parser.js",
-      "sha256": "5309e5fd70a759732a4c0c17158b4abdca159477bf87d8398d5a7cf8261a6b95",
-      "size": 50940
+      "sha256": "27ed58441bb6ffca73b3302e77103167424b0ef81f9f86f88cf2db1f7dc29e32",
+      "size": 51182
     },
     {
       "path": "js/ai.js",
@@ -44,13 +44,23 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "0cc04107453f8b43a51d43d05b263d63395ed98cf35716b7477887d21a576f99",
-      "size": 168601
+      "sha256": "d89913ef8732361bc7a52f010a79a09ce56df600c5b8be0578bd437c6a5d88cf",
+      "size": 170682
     },
     {
       "path": "banks/manifest.json",
       "sha256": "0a6da1c9963fd7fcfd99ab952ae294f63f3f04c8944b42e3c4594a24ef7d49e4",
       "size": 930
+    },
+    {
+      "path": "icons/icon-192.png",
+      "sha256": "97546b8b1db1082531339e218c0de76a6765b08faa53176a1121ffb33d278d10",
+      "size": 18635
+    },
+    {
+      "path": "icons/favicon.png",
+      "sha256": "15c193e8930f8659efdc93ab75a3db8ab17fca9f0b4f3c5eddc226ab5f39fcea",
+      "size": 4578
     }
   ]
 }

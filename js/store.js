@@ -464,7 +464,7 @@
     return {
       format: "nuandeng-full-backup",
       schemaVersion: "1.0",
-      appVersion: "4.6",
+      appVersion: "4.7",
       exportedAt: new Date().toISOString(),
       includesApiKey: !!options.includeApiKey,
       summary,
