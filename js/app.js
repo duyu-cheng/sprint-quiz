@@ -8,9 +8,10 @@
   const Parser = global.AppParser;
   const AI = global.AppAI;
   const Exporter = global.AppExporter;
+  const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.8";
-  const APP_WEB_VERSION_CODE = 48;
+  const APP_WEB_VERSION = "4.9";
+  const APP_WEB_VERSION_CODE = 49;
   const DEFAULT_APK_URL = "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/ota-manifest.json",
@@ -23,6 +24,7 @@
   ];
   let pendingBackupPayload = null;
   let otaPendingInfo = null; // { version, changelog } when OTA downloaded and waiting reload
+  let syncCodeVisible = false;
 
   let prefs = Store.getPrefs();
   let banks = [];
@@ -673,6 +675,245 @@
       footEl.textContent = info.isApk
         ? `暖灯 App v${info.apkVersionName}（内核 v${APP_WEB_VERSION}）· 离线护眼刷题 · 数据仅存本机`
         : `暖灯 v${APP_WEB_VERSION} · 护眼刷题与 AI 精讲 · 数据仅存本机`;
+    }
+  }
+
+  // ========= v4.9 多设备云同步 UI =========
+  function formatSyncRelativeTime(ts) {
+    if (!ts) return "尚未同步";
+    const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+    if (diff < 60) return "刚刚";
+    if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前`;
+    if (diff < 86400) return `${Math.floor(diff / 3600)} 小时前`;
+    const d = new Date(ts);
+    return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+
+  function maskSyncCode(code) {
+    const s = String(code || "");
+    if (s.length <= 8) return s;
+    return s.slice(0, 7) + "••••" + s.slice(-4);
+  }
+
+  function refreshCloudSyncBadge(snap) {
+    if (!CloudSync) return;
+    const cfg = snap || CloudSync.getConfig();
+    const valEl = document.getElementById("meSyncVal");
+    const subEl = document.getElementById("meSyncSub");
+    if (!valEl) return;
+    if (!CloudSync.isBound()) {
+      valEl.textContent = "未开启";
+      valEl.style.color = "";
+      if (subEl) subEl.textContent = "手机与平板无缝同步题库、错题与刷题进度";
+      return;
+    }
+    if (CloudSync.isSyncing()) {
+      valEl.textContent = "同步中...";
+      valEl.style.color = "var(--primary)";
+      if (subEl && snap && snap.step) subEl.textContent = snap.step;
+      return;
+    }
+    if (cfg.lastError) {
+      valEl.textContent = "待重试";
+      valEl.style.color = "var(--accent)";
+      if (subEl) subEl.textContent = "上次同步未连上云端，不影响离线刷题";
+      return;
+    }
+    valEl.textContent = cfg.lastSyncAt ? `已同步 · ${formatSyncRelativeTime(cfg.lastSyncAt)}` : "已绑定";
+    valEl.style.color = "var(--primary)";
+    if (subEl) {
+      const sum = cfg.lastSummary;
+      subEl.textContent = sum
+        ? `云端已守护 ${sum.bankCount || 0} 个题库 · ${sum.totalMergedAnswers || 0} 条做题记录`
+        : "已开启专属口令同步，切设备自动合并最新进度";
+    }
+  }
+
+  function openCloudSyncSheet() {
+    if (!CloudSync) { toast("云同步模块未加载"); return; }
+    syncCodeVisible = false;
+    renderCloudSyncSheet();
+    document.getElementById("sheetCloudSync")?.classList.add("open");
+  }
+
+  function renderCloudSyncSheet(statusMsg) {
+    const body = document.getElementById("cloudSyncSheetBody");
+    if (!body || !CloudSync) return;
+    const cfg = CloudSync.getConfig();
+    const bound = CloudSync.isBound();
+    const busy = CloudSync.isSyncing();
+
+    if (!bound) {
+      body.innerHTML = `
+        <div class="backup-tip-box">
+          ✨ <strong>不用注册账号，口令即云空间</strong><br/>
+          • <strong>第一台设备（如手机）</strong>：点下方「生成专属同步口令」并首次同步；<br/>
+          • <strong>第二台设备（如安卓平板）</strong>：把同一个口令粘贴进来点「绑定并同步」，两台设备立刻打通！<br/>
+          • 🔒 你的 AI 接口 Key 仅存本机，绝不上传云端。
+        </div>
+
+        <button class="btn primary" style="width:100%" onclick="App.generateNewSyncCodeUI()" ${busy ? "disabled" : ""}>✨ 生成我的专属同步口令（第一台设备）</button>
+
+        <div class="backup-divider"><span>已有口令？绑定第二台设备</span></div>
+
+        <div class="sync-input-row">
+          <input type="text" id="syncCodeInput" class="text-input" placeholder="粘贴口令，如 ND-XXXX-XXXX-XXXX" autocomplete="off" />
+          <button class="btn primary" onclick="App.bindSyncCodeUI()" ${busy ? "disabled" : ""}>绑定</button>
+        </div>
+        <div style="font-size:0.76rem;color:var(--muted)">提示：口令不区分大小写，也可以自定义 8 位以上好记的私密口令（字母+数字组合更安全）。</div>
+      `;
+      return;
+    }
+
+    const displayCode = syncCodeVisible ? cfg.syncKey : maskSyncCode(cfg.syncKey);
+    const sum = cfg.lastSummary;
+    const statusCls = busy ? "" : (cfg.lastError ? "err" : (cfg.lastSyncAt ? "ok" : ""));
+    const statusText = busy
+      ? `⏳ ${esc(statusMsg || "正在与云端双向合并进度与题库...")}`
+      : cfg.lastError
+        ? `⚠️ 上次同步异常：${esc(cfg.lastError)}<br/><span style="color:var(--muted)">本地离线刷题完全不受影响，联网后点下方重试即可。</span>`
+        : cfg.lastSyncAt
+          ? `✅ <strong>最近同步：${formatSyncRelativeTime(cfg.lastSyncAt)}</strong>` +
+            (sum ? `<br/>本机与云端已对齐：${sum.bankCount || 0} 个题库 · ${sum.totalMergedAnswers || 0} 条刷题记录` : "")
+          : `🔗 口令已绑定，点击下方「立即双向同步」开始首次云同步。`;
+
+    body.innerHTML = `
+      <div class="sync-code-box">
+        <div style="font-size:0.78rem;color:var(--muted);font-weight:700">我的专属同步口令（请妥善保存，在另一台设备输入相同口令即可同步）</div>
+        <div class="sync-code-val">${esc(displayCode)}</div>
+        <div class="sync-code-actions">
+          <button class="btn sm primary" onclick="App.copySyncCodeUI()">📋 复制口令发给平板</button>
+          <button class="btn sm" onclick="App.toggleSyncCodeMask()">${syncCodeVisible ? "🙈 隐藏口令" : "👁️ 显示完整口令"}</button>
+        </div>
+      </div>
+
+      <div class="sync-status-card ${statusCls}">${statusText}</div>
+
+      <button class="btn primary" style="width:100%" onclick="App.runCloudSyncNow(true)" ${busy ? "disabled" : ""}>${busy ? "⏳ 同步中..." : "☁️ 立即双向同步"}</button>
+
+      <label class="backup-check-row">
+        <input type="checkbox" ${cfg.autoSync ? "checked" : ""} onchange="App.toggleAutoSyncUI(this.checked)" />
+        <span>开启自动静默同步（打开 App 与刷题后自动合并，免手动点）</span>
+      </label>
+
+      <button class="btn sm" style="width:100%;color:var(--muted)" onclick="App.unbindCloudSyncUI()" ${busy ? "disabled" : ""}>🔓 解除本机口令绑定（不删除本机题库）</button>
+    `;
+  }
+
+  async function generateNewSyncCodeUI() {
+    if (!CloudSync) return;
+    const code = CloudSync.generateSyncCode();
+    CloudSync.saveConfig({ syncKey: code, autoSync: true, lastError: "" });
+    syncCodeVisible = true;
+    renderCloudSyncSheet("正在首次上传本机题库与进度...");
+    await runCloudSyncNow(true);
+  }
+
+  async function bindSyncCodeUI() {
+    if (!CloudSync) return;
+    const inp = document.getElementById("syncCodeInput");
+    const code = CloudSync.normalizeSyncCode(inp ? inp.value : "");
+    if (code.length < 8) {
+      toast("同步口令至少需要 8 位字符（例如 ND-XXXX-XXXX-XXXX）");
+      return;
+    }
+    CloudSync.saveConfig({ syncKey: code, autoSync: true, lastError: "" });
+    syncCodeVisible = false;
+    renderCloudSyncSheet("正在拉取并合并云端题库与进度...");
+    await runCloudSyncNow(true);
+  }
+
+  function copySyncCodeUI() {
+    if (!CloudSync) return;
+    const code = CloudSync.getConfig().syncKey;
+    if (!code) return;
+    copyText(code, "✅ 已复制同步口令！发到平板暖灯里粘贴绑定即可同步！");
+  }
+
+  function toggleSyncCodeMask() {
+    syncCodeVisible = !syncCodeVisible;
+    renderCloudSyncSheet();
+  }
+
+  function toggleAutoSyncUI(enabled) {
+    if (!CloudSync) return;
+    CloudSync.saveConfig({ autoSync: !!enabled });
+    toast(enabled ? "✅ 已开启自动静默同步" : "已关闭自动同步，可随时手动点击同步");
+  }
+
+  function unbindCloudSyncUI() {
+    if (!CloudSync) return;
+    if (!confirm("确定解除本机的同步口令吗？\n\n本机已有的题库和刷题记录不会被删除，随时可以重新输入口令恢复同步。")) return;
+    CloudSync.saveConfig({ syncKey: "", lastSyncAt: 0, lastSummary: null, lastError: "" });
+    refreshCloudSyncBadge();
+    renderCloudSyncSheet();
+    toast("已解除同步口令绑定");
+  }
+
+  async function refreshUIAfterCloudSync() {
+    banks = await Store.listBanks();
+    if (currentBank) {
+      const refreshed = banks.find((b) => b.id === currentBank.id);
+      if (refreshed) {
+        currentBank = refreshed;
+        progress = await Store.getProgress(currentBank.id);
+        rebuildTipFreqMap();
+        initFilters();
+        updateBankToolbar();
+        const inQuiz = document.getElementById("viewQuizPure")?.style.display !== "none";
+        if (inQuiz) {
+          applyFilter();
+        } else if (document.getElementById("viewHub")?.style.display !== "none") {
+          renderHubChapters();
+          renderWrong();
+        }
+      } else {
+        currentBank = null;
+        progress = null;
+        await goHome();
+      }
+    }
+    const inShell = document.getElementById("viewShell")?.style.display !== "none";
+    if (inShell) {
+      await renderShellTab(mainTab);
+    }
+  }
+
+  async function runCloudSyncNow(manual) {
+    if (!CloudSync || !CloudSync.isBound()) {
+      if (manual) openCloudSyncSheet();
+      return;
+    }
+    try {
+      const res = await CloudSync.syncNow({
+        reason: manual ? "manual" : "auto",
+        onProgress: (step) => {
+          if (document.getElementById("sheetCloudSync")?.classList.contains("open")) {
+            renderCloudSyncSheet(step);
+          }
+        }
+      });
+      if (res && res.skipped) return;
+      await refreshUIAfterCloudSync();
+      refreshCloudSyncBadge();
+      if (document.getElementById("sheetCloudSync")?.classList.contains("open")) {
+        renderCloudSyncSheet();
+      }
+      if (manual) {
+        const parts = [];
+        if (res.downloadedBanks) parts.push(`拉取 ${res.downloadedBanks} 个题库`);
+        if (res.uploadedBanks) parts.push(`上传 ${res.uploadedBanks} 个题库`);
+        parts.push(`已对齐 ${res.totalMergedAnswers || 0} 条刷题记录`);
+        toast(`☁️ 同步完成：${parts.join(" · ")}`, 3200);
+      }
+    } catch (e) {
+      refreshCloudSyncBadge();
+      if (document.getElementById("sheetCloudSync")?.classList.contains("open")) {
+        renderCloudSyncSheet();
+      }
+      if (manual) {
+        toast("⚠️ " + (e.message || "云同步失败，请稍后重试"), 3600);
+      }
     }
   }
 
@@ -1898,7 +2139,7 @@
       return;
     }
     const ok = q.ans ? (L === q.ans) : true;
-    progress.answers[q.id] = { choice: L, correct: ok };
+    progress.answers[q.id] = { choice: L, correct: ok, ts: Date.now() };
     Store.bumpTodayCount();
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
@@ -1922,7 +2163,7 @@
     const choice = [...multiDraft].sort().join("");
     const target = Parser.normalizeChoiceAns(q.ans);
     const ok = target ? (choice === target) : true;
-    progress.answers[q.id] = { choice, correct: ok };
+    progress.answers[q.id] = { choice, correct: ok, ts: Date.now() };
     Store.bumpTodayCount();
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
@@ -1954,7 +2195,7 @@
       if (!hit) { allMatch = false; break; }
     }
     if (allMatch) {
-      progress.answers[q.id] = { choice: inputs.join("；"), blankInputs: inputs, correct: true };
+      progress.answers[q.id] = { choice: inputs.join("；"), blankInputs: inputs, correct: true, ts: Date.now() };
       Store.bumpTodayCount();
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
@@ -1980,7 +2221,8 @@
       choice: ok ? "已掌握" : "没背熟",
       blankInputs: blankInps.length ? blankInps : undefined,
       userText: shortTxt,
-      correct: ok
+      correct: ok,
+      ts: Date.now()
     };
     Store.bumpTodayCount();
     if (ok) {
@@ -2361,6 +2603,8 @@
 
   async function redoOne(id) {
     delete progress.answers[id];
+    progress.deletedAnswersTs = progress.deletedAnswersTs || {};
+    progress.deletedAnswersTs[id] = Date.now();
     subReveal = false;
     lastAiGrade = null;
     await saveProg();
@@ -2390,8 +2634,14 @@
   function toggleJump() { showJump = !showJump; renderQuiz(); }
 
   async function toggleStar(id) {
-    if (progress.stars[id]) delete progress.stars[id];
-    else progress.stars[id] = true;
+    progress.starsMeta = progress.starsMeta || {};
+    if (progress.stars[id]) {
+      delete progress.stars[id];
+      progress.starsMeta[id] = { on: false, ts: Date.now() };
+    } else {
+      progress.stars[id] = true;
+      progress.starsMeta[id] = { on: true, ts: Date.now() };
+    }
     await saveProg();
     renderQuiz();
   }
@@ -2478,8 +2728,14 @@
     if (n >= 0 && n < fcFiltered.length) { fcIdx = n; fcFlipped = false; drawFcCard(); }
   }
   async function markFc(realIdx, ok) {
-    if (ok) progress.fcKnown[realIdx] = true;
-    else delete progress.fcKnown[realIdx];
+    progress.fcMeta = progress.fcMeta || {};
+    if (ok) {
+      progress.fcKnown[realIdx] = true;
+      progress.fcMeta[realIdx] = { on: true, ts: Date.now() };
+    } else {
+      delete progress.fcKnown[realIdx];
+      progress.fcMeta[realIdx] = { on: false, ts: Date.now() };
+    }
     await saveProg();
     if (fcOnlyTodo && ok) { renderFlashcard(false); }
     else if (fcIdx < fcFiltered.length - 1) { fcIdx++; fcFlipped = false; drawFcCard(); }
@@ -2606,7 +2862,20 @@
 
   async function resetProgress() {
     if (!confirm("确定清空本题库的刷题和错题记录重新开始吗？")) return;
-    progress = { bankId: currentBank.id, answers: {}, wrongSet: {}, stars: {}, fcKnown: {}, streak: 0 };
+    const now = Date.now();
+    progress = {
+      bankId: currentBank.id,
+      answers: {},
+      wrongSet: {},
+      stars: {},
+      starsMeta: {},
+      fcKnown: {},
+      fcMeta: {},
+      deletedAnswersTs: {},
+      streak: 0,
+      resetAt: now,
+      updatedAt: now
+    };
     await saveProg();
     updateBankToolbar();
     renderWrong();
@@ -3901,6 +4170,14 @@ D. 芽孢
     await Store.ensureSeedData();
     await switchMainTab("home");
     refreshVersionBadges();
+    refreshCloudSyncBadge();
+    if (CloudSync) {
+      CloudSync.onStatusChange((snap) => refreshCloudSyncBadge(snap));
+      global.__onLocalDataChanged = (kind) => CloudSync.scheduleAutoSync(kind);
+      if (CloudSync.isBound() && CloudSync.getConfig().autoSync) {
+        setTimeout(() => runCloudSyncNow(false), 3200);
+      }
+    }
     // 通知安卓原生 OTA 看门狗：当前版本首屏渲染健康，绝不触发回滚
     if (global.AndroidBridge && typeof global.AndroidBridge.markBootHealthy === "function") {
       try { global.AndroidBridge.markBootHealthy(); } catch (e) {}
@@ -3910,6 +4187,7 @@ D. 芽孢
   global.App = {
     setTheme, cycleTheme, stepFont, setExactFont, goHome, exitHub, switchMainTab, closeSheet,
     openBackupSheet, exportFullBackupUI, handleBackupFileSelect, confirmRestoreBackup,
+    openCloudSyncSheet, generateNewSyncCodeUI, bindSyncCodeUI, copySyncCodeUI, toggleSyncCodeMask, toggleAutoSyncUI, unbindCloudSyncUI, runCloudSyncNow,
     checkAppUpdate, applyOtaUpdateNow, openApkDownloadUrl,
     homeQuickStart, openExamDateSheet, setQuickExamDays, saveExamDate, clearExamDate,
     openBankPickerSheet, selectActiveBank, openBankActionsSheet, openCurrentBankActions, renameBankById, cleanImportedTitle,

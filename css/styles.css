@@ -3345,3 +3345,56 @@ body.in-pure-quiz .sub-topbar {
   border-radius: 999px;
   transition: width 0.2s ease;
 }
+
+/* v4.9 多设备云同步抽屉样式 */
+.sync-code-box {
+  background: var(--bg);
+  border: 1.5px dashed var(--primary);
+  border-radius: 14px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sync-code-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.12rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--primary);
+  word-break: break-all;
+}
+.sync-code-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.sync-status-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 11px 13px;
+  font-size: 0.82rem;
+  line-height: 1.55;
+  color: var(--text);
+}
+.sync-status-card.ok {
+  background: var(--ok-soft);
+  border-color: rgba(45, 106, 79, 0.25);
+}
+.sync-status-card.err {
+  background: var(--accent-soft);
+  border-color: rgba(184, 107, 39, 0.4);
+}
+.sync-input-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sync-input-row input {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}

@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.8",
-  "webVersionCode": 48,
+  "webVersion": "4.9",
+  "webVersionCode": 49,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 35,
   "latestApkVersionName": "3.1.4",
   "apkDownloadUrl": "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 升级 7 源实时免缓存热更新引擎：新增腾讯云 EdgeOne / gh-proxy 国内直连通道，彻底解决此前免费 CDN 12 小时缓存延迟问题，新版本 1 分钟内直达手机。\n2. 全新纯白底软萌线稿猫头鹰桌面图标 + 章节随时重命名/合并 + 追加导题指定章节。",
+  "changelog": "1. 重磅上线「☁️ 多设备云同步」：在「我的」里生成专属同步口令，手机与安卓平板输入同一口令即可自动双向同步题库、错题本、收藏、闪卡与刷题进度（按时间智能合并，AI Key 仅存本机绝不上传）。\n2. 进度与题库分层同步：平时刷题仅传几 KB 进度秒级同步，大题库仅在变更时传输。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "cd3094756f6a4068450934c5f0d8aec937c62a62579f6d67e317c5716e762608",
-      "size": 50338
+      "sha256": "98701f71ddb7afc4e76185a3d54d575f721f9e245f332663f12962088bcd7244",
+      "size": 51511
     },
     {
       "path": "manifest.webmanifest",
@@ -19,13 +19,13 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "07bc814264ca5eaaa2830d0fb070626d71a3069fd87e1b6ecf07eb824ac96600",
-      "size": 73867
+      "sha256": "537fb60d0bc0e1c11bd5ea38c72fbfb15c5a615f9fd09d16b0710e4f75d6892a",
+      "size": 75023
     },
     {
       "path": "js/store.js",
-      "sha256": "6cb1290306b1d8a8e0680b6b21d14be10b86f74100110b346284db0dbdaefe3a",
-      "size": 24769
+      "sha256": "99a407af057e10c93cde9a026b47c7ed2af6855390f33f2e4f99783ef5b2bf7b",
+      "size": 31244
     },
     {
       "path": "js/parser.js",
@@ -43,9 +43,14 @@
       "size": 31006
     },
     {
+      "path": "js/sync.js",
+      "sha256": "75e57bcdb149e275cecba5802d6455f61a293fbb7ea2d06bceb0e88e5556ac19",
+      "size": 15101
+    },
+    {
       "path": "js/app.js",
-      "sha256": "5559c51f62af6faa19949767c119bc743f7296b7e405a74068f5828b5c6f33e0",
-      "size": 171729
+      "sha256": "92bb2f43be2d19f86b9b37bcf23ccc84111b119d4463578566114d9312452b49",
+      "size": 183260
     },
     {
       "path": "banks/manifest.json",

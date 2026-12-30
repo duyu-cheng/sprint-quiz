@@ -250,10 +250,53 @@
     return txStore(STORE_BANKS, "readonly", (s) => s.get(id));
   }
 
-  async function saveBank(bank) {
-    bank.updatedAt = Date.now();
+  const DELETED_BANKS_KEY = "sqs_deleted_banks_v1";
+
+  function notifyLocalChange(kind) {
+    if (typeof global.__onLocalDataChanged === "function") {
+      try { global.__onLocalDataChanged(kind); } catch (e) {}
+    }
+  }
+
+  function getDeletedBanksMap() {
+    try {
+      const obj = JSON.parse(localStorage.getItem(DELETED_BANKS_KEY) || "{}");
+      return obj && typeof obj === "object" ? obj : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveDeletedBanksMap(map) {
+    try {
+      localStorage.setItem(DELETED_BANKS_KEY, JSON.stringify(map || {}));
+    } catch (e) {}
+  }
+
+  async function saveBank(bank, opts) {
+    const silent = !!(opts && opts.silent);
+    if (!silent || !bank.updatedAt) bank.updatedAt = Date.now();
     if (!bank.createdAt) bank.createdAt = bank.updatedAt;
     if (!bank.id) bank.id = genId("bank");
+    const delMap = getDeletedBanksMap();
+    if (delMap[bank.id]) {
+      delete delMap[bank.id];
+      saveDeletedBanksMap(delMap);
+    }
+    await txStore(STORE_BANKS, "readwrite", (s) => s.put(bank));
+    if (!silent) notifyLocalChange("bank");
+    return bank;
+  }
+
+  async function putBankRaw(bank) {
+    if (!bank || !bank.id) return null;
+    if (!bank.updatedAt) bank.updatedAt = Date.now();
+    if (!bank.createdAt) bank.createdAt = bank.updatedAt;
+    const delMap = getDeletedBanksMap();
+    if (delMap[bank.id]) {
+      delete delMap[bank.id];
+      saveDeletedBanksMap(delMap);
+    }
     await txStore(STORE_BANKS, "readwrite", (s) => s.put(bank));
     return bank;
   }
@@ -272,25 +315,167 @@
     } catch (e) {}
   }
 
-  async function deleteBank(id) {
+  async function deleteBank(id, opts) {
+    const silent = !!(opts && opts.silent);
+    const deletedAt = (opts && opts.deletedAt) || Date.now();
     const existing = await getBank(id);
     if (existing && existing.isOfficial) {
       const delSet = getDeletedOfficialSet();
       delSet.add(id);
       saveDeletedOfficialSet(delSet);
     }
+    const delMap = getDeletedBanksMap();
+    delMap[id] = deletedAt;
+    saveDeletedBanksMap(delMap);
     await txStore(STORE_BANKS, "readwrite", (s) => s.delete(id));
     await txStore(STORE_PROGRESS, "readwrite", (s) => s.delete(id));
+    if (!silent) notifyLocalChange("bank");
+  }
+
+  async function deleteBankRaw(id, deletedAt) {
+    return deleteBank(id, { silent: true, deletedAt: deletedAt || Date.now() });
   }
 
   async function getProgress(bankId) {
     const rec = await txStore(STORE_PROGRESS, "readonly", (s) => s.get(bankId));
-    return rec || { bankId, answers: {}, wrongSet: {}, stars: {}, fcKnown: {}, streak: 0 };
+    return rec || {
+      bankId,
+      answers: {},
+      wrongSet: {},
+      stars: {},
+      starsMeta: {},
+      fcKnown: {},
+      fcMeta: {},
+      deletedAnswersTs: {},
+      streak: 0,
+      updatedAt: 0
+    };
   }
 
-  async function saveProgress(prog) {
+  async function saveProgress(prog, opts) {
+    const silent = !!(opts && opts.silent);
+    if (!silent || !prog.updatedAt) prog.updatedAt = Date.now();
     await txStore(STORE_PROGRESS, "readwrite", (s) => s.put(prog));
+    if (!silent) notifyLocalChange("progress");
     return prog;
+  }
+
+  function mergeProgressObjects(localRaw, remoteRaw) {
+    const a = localRaw || {};
+    const b = remoteRaw || {};
+    const bankId = a.bankId || b.bankId || "";
+    const resetAt = Math.max(Number(a.resetAt) || 0, Number(b.resetAt) || 0);
+
+    // 合并重做删除时间戳
+    const deletedAnswersTs = {};
+    const aDel = a.deletedAnswersTs || {};
+    const bDel = b.deletedAnswersTs || {};
+    for (const qid of new Set([...Object.keys(aDel), ...Object.keys(bDel)])) {
+      const ts = Math.max(Number(aDel[qid]) || 0, Number(bDel[qid]) || 0);
+      if (ts > 0) deletedAnswersTs[qid] = ts;
+    }
+
+    // 按题号时间戳合并答案
+    const answers = {};
+    const aAns = a.answers || {};
+    const bAns = b.answers || {};
+    for (const qid of new Set([...Object.keys(aAns), ...Object.keys(bAns)])) {
+      const ra = aAns[qid];
+      const rb = bAns[qid];
+      let winner = null;
+      if (ra && !rb) winner = ra;
+      else if (!ra && rb) winner = rb;
+      else if (ra && rb) {
+        const ta = Number(ra.ts) || 0;
+        const tb = Number(rb.ts) || 0;
+        winner = tb > ta ? rb : ra;
+      }
+      if (!winner) continue;
+      const winTs = Number(winner.ts) || 0;
+      const delTs = deletedAnswersTs[qid] || 0;
+      if (delTs > 0 && delTs >= winTs) continue;
+      if (resetAt > 0 && winTs > 0 && winTs < resetAt) continue;
+      answers[qid] = winner;
+    }
+
+    // 错题本与胜出答案对齐
+    const wrongSet = {};
+    const aWrong = a.wrongSet || {};
+    const bWrong = b.wrongSet || {};
+    for (const qid of new Set([...Object.keys(aWrong), ...Object.keys(bWrong), ...Object.keys(answers)])) {
+      const win = answers[qid];
+      if (win) {
+        if (win.correct === false) {
+          wrongSet[qid] = true;
+        }
+        // win.correct === true 则自动移出错题本
+      } else if (aWrong[qid] || bWrong[qid]) {
+        if (!(resetAt > 0 && !(aWrong[qid] && bWrong[qid]))) {
+          wrongSet[qid] = true;
+        }
+      }
+    }
+
+    // 收藏夹双向合并（带取消收藏时间戳）
+    const stars = {};
+    const starsMeta = {};
+    const aSM = a.starsMeta || {};
+    const bSM = b.starsMeta || {};
+    const aS = a.stars || {};
+    const bS = b.stars || {};
+    for (const qid of new Set([...Object.keys(aS), ...Object.keys(bS), ...Object.keys(aSM), ...Object.keys(bSM)])) {
+      const ma = aSM[qid] || (aS[qid] ? { on: true, ts: 1 } : null);
+      const mb = bSM[qid] || (bS[qid] ? { on: true, ts: 1 } : null);
+      let win = null;
+      if (ma && !mb) win = ma;
+      else if (!ma && mb) win = mb;
+      else if (ma && mb) win = (Number(mb.ts) || 0) > (Number(ma.ts) || 0) ? mb : ma;
+      if (win) {
+        starsMeta[qid] = { on: !!win.on, ts: Number(win.ts) || 1 };
+        if (win.on) stars[qid] = true;
+      }
+    }
+
+    // 闪卡掌握状态双向合并
+    const fcKnown = {};
+    const fcMeta = {};
+    const aFM = a.fcMeta || {};
+    const bFM = b.fcMeta || {};
+    const aF = a.fcKnown || {};
+    const bF = b.fcKnown || {};
+    for (const idx of new Set([...Object.keys(aF), ...Object.keys(bF), ...Object.keys(aFM), ...Object.keys(bFM)])) {
+      const ma = aFM[idx] || (aF[idx] ? { on: true, ts: 1 } : null);
+      const mb = bFM[idx] || (bF[idx] ? { on: true, ts: 1 } : null);
+      let win = null;
+      if (ma && !mb) win = ma;
+      else if (!ma && mb) win = mb;
+      else if (ma && mb) win = (Number(mb.ts) || 0) > (Number(ma.ts) || 0) ? mb : ma;
+      if (win) {
+        fcMeta[idx] = { on: !!win.on, ts: Number(win.ts) || 1 };
+        if (win.on) fcKnown[idx] = true;
+      }
+    }
+
+    const aUp = Number(a.updatedAt) || 0;
+    const bUp = Number(b.updatedAt) || 0;
+    const streak = bUp > aUp
+      ? (Number(b.streak) || 0)
+      : (aUp > bUp ? (Number(a.streak) || 0) : Math.max(Number(a.streak) || 0, Number(b.streak) || 0));
+
+    const out = {
+      bankId,
+      answers,
+      wrongSet,
+      stars,
+      starsMeta,
+      fcKnown,
+      fcMeta,
+      deletedAnswersTs,
+      streak,
+      updatedAt: Math.max(aUp, bUp)
+    };
+    if (resetAt > 0) out.resetAt = resetAt;
+    return out;
   }
 
   const DAILY_STATS_KEY = "sqs_daily_stats_v1";
@@ -415,6 +600,14 @@
     } catch (e) {
       return null;
     }
+  }
+
+  function saveDailyStatsRaw(rec) {
+    try {
+      if (rec && rec.date) {
+        localStorage.setItem(DAILY_STATS_KEY, JSON.stringify({ date: rec.date, count: Number(rec.count) || 0 }));
+      }
+    } catch (e) {}
   }
 
   async function getBackupSummary() {
@@ -591,10 +784,19 @@
     listBanks,
     getBank,
     saveBank,
+    putBankRaw,
     deleteBank,
+    deleteBankRaw,
+    getDeletedBanksMap,
+    saveDeletedBanksMap,
+    getDeletedOfficialSet,
+    saveDeletedOfficialSet,
     getProgress,
     saveProgress,
+    mergeProgressObjects,
     getAllProgress,
+    getDailyStatsRaw,
+    saveDailyStatsRaw,
     getBackupSummary,
     exportFullBackup,
     parseBackupPayload,

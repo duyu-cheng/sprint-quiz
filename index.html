@@ -10,9 +10,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="暖灯" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/png" href="icons/favicon.png?v=4.8" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=4.8" />
-  <link rel="stylesheet" href="css/styles.css?v=4.8" />
+  <link rel="icon" type="image/png" href="icons/favicon.png?v=4.9" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=4.9" />
+  <link rel="stylesheet" href="css/styles.css?v=4.9" />
 </head>
 <body>
 
@@ -52,7 +52,7 @@
           </button>
         </div>
         <div class="welcome-mascot" aria-hidden="true">
-          <img src="icons/icon-192.png?v=4.8" alt="暖灯" class="welcome-owl-img" />
+          <img src="icons/icon-192.png?v=4.9" alt="暖灯" class="welcome-owl-img" />
         </div>
       </section>
 
@@ -153,13 +153,17 @@
 
       <div class="me-group-lbl">数据安全与更新</div>
       <section class="me-card">
+        <button class="me-row" onclick="App.openCloudSyncSheet()">
+          <span class="me-row-l"><strong>☁️ 多设备云同步</strong><small id="meSyncSub">手机与平板无缝同步题库、错题与刷题进度</small></span>
+          <span class="me-row-r"><span class="me-val" id="meSyncVal">未开启</span> ›</span>
+        </button>
         <button class="me-row" onclick="App.openBackupSheet()">
           <span class="me-row-l"><strong>备份 / 恢复全部数据</strong><small>打包题库、错题与进度防丢，换手机 3 秒迁移</small></span>
           <span class="me-row-r"><span class="me-val" id="meBackupMeta">一键备份</span> ›</span>
         </button>
         <button class="me-row" onclick="App.checkAppUpdate(true)">
           <span class="me-row-l"><strong>检查更新</strong><small id="meUpdateSub">支持自动热更新，无需重装 App，题库永不丢失</small></span>
-          <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.8</span> ›</span>
+          <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.9</span> ›</span>
         </button>
       </section>
 
@@ -179,7 +183,7 @@
         </button>
       </section>
 
-      <div class="me-footer-note" id="meFooterNote">暖灯 v4.8 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
+      <div class="me-footer-note" id="meFooterNote">暖灯 v4.9 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
     </main>
 
     <!-- 底部固定 4-Tab 原生导航栏（极简统一线条 SVG 图标） -->
@@ -876,6 +880,21 @@
     </div>
   </div>
 
+  <!-- 底部抽屉 E2：多设备云同步（专属口令） -->
+  <div class="sheet-backdrop" id="sheetCloudSync" onclick="if(event.target===this)App.closeSheet('sheetCloudSync')">
+    <div class="sheet-panel" style="max-height:86dvh;display:flex;flex-direction:column">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div>
+          <strong>☁️ 多设备云同步</strong>
+          <div style="font-size:0.76rem;color:var(--muted);margin-top:2px">一个专属口令，手机与安卓平板自动双向同步</div>
+        </div>
+        <button class="modal-close" onclick="App.closeSheet('sheetCloudSync')">✕</button>
+      </div>
+      <div class="sheet-body" id="cloudSyncSheetBody" style="overflow-y:auto"></div>
+    </div>
+  </div>
+
   <!-- 底部抽屉 F：检查更新与覆盖安装防呆指引 -->
   <div class="sheet-backdrop" id="sheetUpdateInfo" onclick="if(event.target===this)App.closeSheet('sheetUpdateInfo')">
     <div class="sheet-panel" style="max-height:84dvh;display:flex;flex-direction:column">
@@ -897,10 +916,11 @@
   <div class="toast" id="toast"></div>
 
   <!-- 应用核心模块（导题解析库 vendor/* 改为按需懒加载，首屏瘦身 80%+） -->
-  <script src="js/store.js?v=4.8"></script>
-  <script src="js/parser.js?v=4.8"></script>
-  <script src="js/ai.js?v=4.8"></script>
-  <script src="js/exporter.js?v=4.8"></script>
-  <script src="js/app.js?v=4.8"></script>
+  <script src="js/store.js?v=4.9"></script>
+  <script src="js/parser.js?v=4.9"></script>
+  <script src="js/ai.js?v=4.9"></script>
+  <script src="js/exporter.js?v=4.9"></script>
+  <script src="js/sync.js?v=4.9"></script>
+  <script src="js/app.js?v=4.9"></script>
 </body>
 </html>
