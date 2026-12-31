@@ -1,15 +1,15 @@
 {
-  "webVersion": "4.15",
-  "webVersionCode": 55,
+  "webVersion": "4.16",
+  "webVersionCode": 56,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "优化手机端首页一屏排版：隐藏手机端首页底部公共题库与云同步提示条，首页一屏完整呈现无需上下滑动（平板横屏继续保留以平衡双栏布局）。",
+  "changelog": "优化手机端首页一屏等比紧致排版（方案 A）：保留全部元素与小字说明，调整卡片留白与今日数据同行布局，常见手机一屏完整呈现无遮挡、无需上下滑动。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "39144528bc818b287f46d40925c785d188fa87cba0b2247052c5e01d974c5a2b",
+      "sha256": "a8a32b12de983563f7300eb6249b115b605aa8d47f4e41026c363844befeb136",
       "size": 56629
     },
     {
@@ -19,8 +19,8 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "031230b92907198665c40f5d3d3e422c165dbe7670070d348bc6d7fe7aa1984a",
-      "size": 85934
+      "sha256": "ac41ce77ff70596e51011f383da94c16ab8bac0913f7b084e845ccc9ac1666c8",
+      "size": 88232
     },
     {
       "path": "js/store.js",
@@ -49,7 +49,7 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "7d7b9201d569edc3856d01f9bc5a0b8476c8916ce96f79b8b07e31b9e16b1793",
+      "sha256": "4c5be80271afffe8f0ecebce3dc92c5efc6e5c951a39a1eaffc282c0bc083f56",
       "size": 211134
     },
     {

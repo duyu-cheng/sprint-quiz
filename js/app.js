@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.15";
-  const APP_WEB_VERSION_CODE = 55;
+  const APP_WEB_VERSION = "4.16";
+  const APP_WEB_VERSION_CODE = 56;
   const DEFAULT_APK_URL = "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
