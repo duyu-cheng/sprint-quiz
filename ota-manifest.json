@@ -1,15 +1,15 @@
 {
-  "webVersion": "4.14",
-  "webVersionCode": 54,
+  "webVersion": "4.15",
+  "webVersionCode": 55,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 新增「每章重做」功能：科目大厅章节卡片右上角点「⋯」可一键重做本章或重命名/合并章节，保留错题本、收藏、AI 精讲与笔记，且同步清空多设备作答记录。\n2. 升级「错题本直接重做」模式：进入错题本默认直接可重新勾选（标注上次误选），答对自动移出错题本，刷完一键开启下一轮剩余错题重刷。\n3. 刷题页「⋯」抽屉新增「重做本章 / 重做全部错题」快捷入口，分享网址同步升级为官方域名 https://nuandeng.top/。",
+  "changelog": "优化手机端首页一屏排版：隐藏手机端首页底部公共题库与云同步提示条，首页一屏完整呈现无需上下滑动（平板横屏继续保留以平衡双栏布局）。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "ff3ff6cf245fb91427876e7ac2d007c2254d628895450cdbdd12e056f9551b26",
+      "sha256": "39144528bc818b287f46d40925c785d188fa87cba0b2247052c5e01d974c5a2b",
       "size": 56629
     },
     {
@@ -19,8 +19,8 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "92c4bb7394a82c0a653b1c0d7bb992b941896ad4433508538a4b3b97098289fc",
-      "size": 85678
+      "sha256": "031230b92907198665c40f5d3d3e422c165dbe7670070d348bc6d7fe7aa1984a",
+      "size": 85934
     },
     {
       "path": "js/store.js",
@@ -49,7 +49,7 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "723b6a61cc8295f69eb0d3f314858bd86e46f14ec67125390cf4044d983b58e1",
+      "sha256": "7d7b9201d569edc3856d01f9bc5a0b8476c8916ce96f79b8b07e31b9e16b1793",
       "size": 211134
     },
     {

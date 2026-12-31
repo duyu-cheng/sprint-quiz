@@ -3619,6 +3619,14 @@ body.in-pure-quiz .sub-topbar {
   white-space: nowrap;
 }
 
+/* 手机端与竖屏隐藏首页底部公共库/云同步条，保证首页一屏装完无需上下滑动；平板横屏(>=900px)保留平衡双栏 */
+@media (max-width: 899px) {
+  #homePublicStrip,
+  #homeSyncStrip {
+    display: none !important;
+  }
+}
+
 /* --- 平板竖屏 (640px ~ 899px)：居中精致画布 + 底部悬浮胶囊导航（彻底告别左右断层） --- */
 @media (min-width: 640px) and (max-width: 899px) {
   .app-shell {
