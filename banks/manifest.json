@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.31-v2",
+  "version": "2026.12.31-v3",
   "categories": ["大学期末", "河北专升本"],
   "banks": [
     {
@@ -32,16 +32,16 @@
     },
     {
       "id": "official_diagnostics",
-      "name": "诊断学期末冲刺",
+      "name": "诊断学期末冲刺（621题大纲全覆盖版）",
       "icon": "🩺",
       "file": "banks/diagnostics.json",
       "category": "大学期末",
       "subGroup": "医学期末",
       "subject": "诊断学",
-      "tags": ["期末精编"],
-      "desc": "常见症状与体格检查高频题 · 含AI题眼闪卡",
-      "count": 341,
-      "flashcards": 55,
+      "tags": ["大纲全覆盖", "621题精编"],
+      "desc": "全章节 621 题 + 100 张高频闪卡 · 含 AI 题眼秒选",
+      "count": 621,
+      "flashcards": 100,
       "order": 3
     },
     {

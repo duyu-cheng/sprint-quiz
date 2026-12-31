@@ -10,9 +10,9 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.20";
-  const APP_WEB_VERSION_CODE = 60;
-  const DEFAULT_APK_URL = "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
+  const APP_WEB_VERSION = "4.21";
+  const APP_WEB_VERSION_CODE = 61;
+  const DEFAULT_APK_URL = "https://nuandeng.top/apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
     "https://edgeone.gh-proxy.com/https://raw.githubusercontent.com/duyu-cheng/sprint-quiz/main/ota-manifest.json",
@@ -290,7 +290,8 @@
 
   let _catalogRefreshStarted = false;
   function updatePublicCatalogBadges(catalog) {
-    const ownedIds = new Set(banks.map((b) => b.id));
+    const ownedMap = new Map(banks.map((b) => [b.id, b]));
+    const ownedIds = new Set(ownedMap.keys());
     const unclaimed = (catalog.banks || []).filter((x) => !ownedIds.has(x.id));
     const pubBtn = document.getElementById("btnOpenPublicLib");
     if (pubBtn) pubBtn.textContent = unclaimed.length ? `公共库 (${unclaimed.length})` : "公共库";
@@ -359,6 +360,11 @@
 
   async function renderHome() {
     banks = await Store.listBanks();
+    const apkBtn = document.getElementById("homeApkBtn");
+    if (apkBtn) {
+      const isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || !!window.navigator.standalone;
+      apkBtn.style.display = (!isOfflineApkHost() && !isStandalone) ? "" : "none";
+    }
     updateGreetingAndCountdown();
     const active = getActiveBank();
     const heroHost = document.getElementById("homeHeroHost");
@@ -367,7 +373,8 @@
     const pubStripTxt = document.getElementById("homePublicStripTxt");
 
     const catalog = await ensurePublicCatalog();
-    const ownedIds = new Set(banks.map((b) => b.id));
+    const ownedMap = new Map(banks.map((b) => [b.id, b]));
+    const ownedIds = new Set(ownedMap.keys());
     const unclaimed = (catalog.banks || []).filter((x) => !ownedIds.has(x.id));
     const pubBtn = document.getElementById("btnOpenPublicLib");
     if (pubBtn) pubBtn.textContent = unclaimed.length ? `公共库 (${unclaimed.length})` : "公共库";
@@ -523,7 +530,8 @@
     if (cap) cap.textContent = `我的题库（${banks.length}）`;
 
     const catalog = await ensurePublicCatalog();
-    const ownedIds = new Set(banks.map((b) => b.id));
+    const ownedMap = new Map(banks.map((b) => [b.id, b]));
+    const ownedIds = new Set(ownedMap.keys());
     const unclaimedCnt = (catalog.banks || []).filter((x) => !ownedIds.has(x.id)).length;
     const pubBtn = document.getElementById("btnOpenPublicLib");
     if (pubBtn) pubBtn.textContent = unclaimedCnt ? `公共库 (${unclaimedCnt})` : "公共库";
@@ -1376,7 +1384,8 @@
       return;
     }
 
-    const ownedIds = new Set(banks.map((b) => b.id));
+    const ownedMap = new Map(banks.map((b) => [b.id, b]));
+    const ownedIds = new Set(ownedMap.keys());
     // 提取非空大类（按 manifest.categories 顺序，不显示空货架）
     const rawCats = (publicCatalogCache && Array.isArray(publicCatalogCache.categories) && publicCatalogCache.categories.length)
       ? publicCatalogCache.categories
@@ -1426,7 +1435,9 @@
     const unclaimedList = visible.filter((e) => !ownedIds.has(e.id));
 
     const rowsHtml = visible.map((item) => {
-      const owned = ownedIds.has(item.id);
+      const ownedBank = ownedMap.get(item.id);
+      const owned = !!ownedBank;
+      const canUpgrade = owned && item.count && (ownedBank.questions || []).length < Number(item.count);
       const tagChips = [];
       if (publicBankCat === "all" && item.category) {
         tagChips.push(`<span class="pub-tag accent">${esc(item.category)}</span>`);
@@ -1436,20 +1447,22 @@
       }
       if (Array.isArray(item.tags)) {
         item.tags.slice(0, 2).forEach((tg) => {
-          tagChips.push(`<span class="pub-tag ${/双视图|真题/.test(tg) ? "accent" : ""}">${esc(tg)}</span>`);
+          tagChips.push(`<span class="pub-tag ${/双视图|真题|大纲/.test(tg) ? "accent" : ""}">${esc(tg)}</span>`);
         });
       }
       const fcMeta = item.flashcards ? ` · ${item.flashcards} 闪卡` : "";
+      const actionBtn = canUpgrade
+        ? `<button class="shell-chip primary" id="claimBtn_${item.id}" onclick="App.claimPublicBankUI('${item.id}')">↻ 升级 ${item.count}题</button>`
+        : (owned
+          ? `<button class="shell-chip" onclick="App.closeSheet('sheetPublicBanks');App.openBank('${item.id}','chapters')">✓ 去刷题</button>`
+          : `<button class="shell-chip primary" id="claimBtn_${item.id}" onclick="App.claimPublicBankUI('${item.id}')">+ 领取</button>`);
       return `<div class="pub-row">
         <div class="pub-row-info">
           <div class="pub-row-title">${esc(item.icon || "📘")} ${esc(item.name)}</div>
           ${tagChips.length ? `<div class="pub-row-tags">${tagChips.join("")}</div>` : ""}
           <div class="pub-row-meta">${item.count || ""} 题${fcMeta}${item.desc ? " · " + esc(item.desc.slice(0, 32)) : ""}</div>
         </div>
-        ${owned
-          ? `<button class="shell-chip" onclick="App.closeSheet('sheetPublicBanks');App.openBank('${item.id}','chapters')">✓ 去刷题</button>`
-          : `<button class="shell-chip primary" id="claimBtn_${item.id}" onclick="App.claimPublicBankUI('${item.id}')">+ 领取</button>`
-        }
+        ${actionBtn}
       </div>`;
     }).join("");
 
@@ -1491,7 +1504,8 @@
 
   async function claimPublicCategoryUI() {
     const entries = (publicCatalogCache && publicCatalogCache.banks) || [];
-    const ownedIds = new Set(banks.map((b) => b.id));
+    const ownedMap = new Map(banks.map((b) => [b.id, b]));
+    const ownedIds = new Set(ownedMap.keys());
     const targets = getFilteredPublicEntries(entries).filter((e) => !ownedIds.has(e.id));
     if (!targets.length) return;
     toast(`⏳ 正在领取 ${targets.length} 科题库...`);
@@ -4253,51 +4267,60 @@
     updateInstallVisibility();
   }
 
-  async function triggerPWAInstall() {
-    if (deferredInstallPrompt) {
-      deferredInstallPrompt.prompt();
-      const choice = await deferredInstallPrompt.userChoice;
-      if (choice && choice.outcome === "accepted") {
-        toast("🎉 正在添加到桌面...");
-      }
-      deferredInstallPrompt = null;
-      return;
+  async function runDeferredPwaInstall() {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    if (choice && choice.outcome === "accepted") {
+      toast("🎉 正在添加到桌面...");
+      closeModal("modalInstall");
     }
+    deferredInstallPrompt = null;
+  }
 
+  async function triggerPWAInstall() {
     const ua = navigator.userAgent || "";
     const isIOS = /iPhone|iPad|iPod/i.test(ua);
     const isWeChat = /MicroMessenger/i.test(ua);
     const body = document.getElementById("installGuideBody");
+    const pwaBtnHtml = deferredInstallPrompt
+      ? `<button class="btn sm" onclick="App.runDeferredPwaInstall()">📲 网页版添加到桌面</button>`
+      : "";
 
-    const apkDownloadCard = !isIOS ? `<div class="install-step" style="background:var(--accent-soft);border-color:var(--accent)">
-      <div class="install-step-title" style="color:var(--accent)">🕯️ 安卓 / 鸿蒙手机最省事：直接装「暖灯」全离线 App（6.7MB）</div>
-      免梯子 0.2 秒离线秒开，原生支持导入 Word / PDF / Excel，内置免重装自动热更新，覆盖升级不丢题库！
-      <div style="margin-top:8px"><a class="btn sm accent" href="downloads/暖灯-安卓版.apk" download="暖灯-安卓版.apk" style="text-decoration:none">⬇️ 一键下载 暖灯-安卓版.apk</a></div>
+    const apkDownloadCard = !isIOS ? `<div class="install-step" style="background:var(--primary-soft);border-color:var(--primary)">
+      <div class="install-step-title" style="color:var(--primary)">📱 安卓 / 鸿蒙离线 App（6.4MB · 断网秒开）</div>
+      原生支持导入 Word / PDF / Excel / 学习通文档，内置自动热更新，覆盖升级不丢题库！
+      <div style="margin-top:9px;display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn sm primary" href="${DEFAULT_APK_URL}" style="text-decoration:none">⬇️ 立即下载 暖灯安卓版</a>
+        ${pwaBtnHtml}
+      </div>
     </div>` : "";
 
-    const quickCopyCard = `${apkDownloadCard}<div class="install-step" style="background:var(--primary-soft);border-color:var(--primary)">
-      <div class="install-step-title">⚡ 懒人用法（不装也能秒开）</div>
-      点下方按钮复制网址发给微信「文件传输助手」置顶，或直接在浏览器点「⭐ 收藏网址」，刷题进度和错题本照样永久保存在本机！
-      <div style="margin-top:8px"><button class="btn sm primary" onclick="App.copySiteUrl()">📋 一键复制本站网址</button></div>
+    const quickCopyCard = `${apkDownloadCard}<div class="install-step">
+      <div class="install-step-title">🔗 分享给同学 / 电脑端使用</div>
+      苹果 iPhone / iPad / 电脑无需下载，浏览器直接打开 <strong>https://nuandeng.top</strong> 即可同步刷题。
+      <div style="margin-top:8px"><button class="btn sm" onclick="App.copySiteUrl()">📋 复制官网网址</button></div>
     </div>`;
 
     if (isWeChat) {
       body.innerHTML = `<div class="install-steps">
-        ${quickCopyCard}
-        <div class="install-step"><div class="install-step-title">想放手机桌面？第 1 步：跳出微信</div>点击微信右上角 <strong>「…」</strong> → 选择 <strong>「在默认浏览器中打开」</strong>（推荐 Safari / Edge / Chrome）。</div>
-        <div class="install-step"><div class="install-step-title">第 2 步：添加到桌面</div>在系统浏览器里点击菜单 → 选择 <strong>「添加到主屏幕 / 安装应用」</strong>（国产自带浏览器一般在 <strong>「工具箱」</strong> 或 <strong>「收藏网址」</strong> 里）。</div>
+        ${apkDownloadCard}
+        <div class="install-step"><div class="install-step-title">⚠️ 微信内下载提示</div>微信内置浏览器不支持直接下载 .apk 安装包：点右上角 <strong>「···」</strong> → 选择 <strong>「在浏览器中打开」</strong>，再点上方按钮即可 1 秒下载安装！</div>
+        <div class="install-step"><div class="install-step-title">🍎 苹果手机放桌面</div>用 Safari 打开 <strong>https://nuandeng.top</strong> → 点底部「分享 ⬆️」→「添加到主屏幕」即可全屏使用。</div>
       </div>`;
     } else if (isIOS) {
       body.innerHTML = `<div class="install-steps">
+        <div class="install-step" style="background:var(--primary-soft);border-color:var(--primary)">
+          <div class="install-step-title" style="color:var(--primary)">🍎 iPhone / iPad 放桌面（秒变全屏 App）</div>
+          <div>1. 用系统 <strong>Safari 浏览器</strong> 打开 <strong>https://nuandeng.top</strong></div>
+          <div style="margin-top:4px">2. 点底部中间的 <strong>「分享」图标 ⬆️</strong> → 往下滑点 <strong>「添加到主屏幕」</strong></div>
+        </div>
         ${quickCopyCard}
-        <div class="install-step"><div class="install-step-title">iPhone / iPad 放桌面：第 1 步</div>在 <strong>Safari 浏览器</strong> 底部工具栏，点击中间的 <strong>「分享」图标 ⬆️</strong>。</div>
-        <div class="install-step"><div class="install-step-title">第 2 步：添加到主屏幕</div>往下滑找到 <strong>「添加到主屏幕」</strong> → 点右上角「添加」，即可全屏无地址栏、支持离线刷题！</div>
       </div>`;
     } else {
       body.innerHTML = `<div class="install-steps">
         ${quickCopyCard}
-        <div class="install-step"><div class="install-step-title">国产手机自带浏览器（小米 / 华为 / OPPO / vivo / 夸克）</div>点底部菜单里的 <strong>「工具箱」→ 添加到桌面</strong>，或点 <strong>「收藏网址」</strong> 勾选添加桌面快捷方式（如未出现，在手机设置里给浏览器开启「桌面快捷方式」权限）。</div>
-        <div class="install-step"><div class="install-step-title">Edge / Chrome 浏览器（最推荐，一键真 App）</div>手机点右上角 <strong>「⋮」→「安装应用」</strong>；电脑点地址栏右侧的 <strong>「安装」图标</strong>，即可固定成独立桌面刷题软件！</div>
+        <div class="install-step"><div class="install-step-title">💡 网页版也可以固定到桌面</div>手机浏览器点菜单 → <strong>「添加到主屏幕 / 安装应用」</strong>；电脑 Edge / Chrome 点地址栏右侧安装图标即可独立窗口运行。</div>
       </div>`;
     }
     openModal("modalInstall");
@@ -5386,7 +5409,7 @@ D. 芽孢
     runAIExtractFromPending, copyExtractRelayFromPending, confirmImport, toggleMobileDrawer,
     openEnhanceModal, switchAIMode, startFastEnhance, startBatchEnhance, stopBatchEnhance, copyRelayPrompt, applyRelayJSON, toggleAutoPrefetch,
     openAICfgModal, onPresetChange, toggleKeyVisible, saveAICfg, testAICfg,
-    triggerPWAInstall, dismissPWABanner, copySiteUrl, openImgLightbox, closeImgLightbox, restoreOfficialBanks,
+    triggerPWAInstall, runDeferredPwaInstall, dismissPWABanner, copySiteUrl, openImgLightbox, closeImgLightbox, restoreOfficialBanks,
     openEditQuestion, onEditTypeChange, updateEditOption, addEditOption, removeEditOption,
     toggleEditAns, saveEditQuestion, deleteEditingQuestion, deleteQuestionById,
     openManageQsModal, setMqFilter, renderManageQsList, jumpToQuestionById, purgeDuplicateQuestions

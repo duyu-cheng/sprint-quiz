@@ -611,17 +611,26 @@
       urls.push("https://api.nuandeng.top/ota/" + rel);
       urls.push("https://duyu-cheng.github.io/sprint-quiz/" + rel);
     }
-    let r = null;
+    let bankData = null;
     let lastStatus = 0;
+    const expectedMin = Number(item.count) || 0;
     for (const u of urls) {
       try {
         const resp = await fetch(u, { cache: "no-cache" });
-        if (resp && resp.ok) { r = resp; break; }
-        if (resp) lastStatus = resp.status;
+        if (resp && resp.ok) {
+          const parsed = await resp.json();
+          if (parsed && Array.isArray(parsed.questions)) {
+            if (!bankData || parsed.questions.length > (bankData.questions || []).length) {
+              bankData = parsed;
+            }
+            if (!expectedMin || parsed.questions.length >= expectedMin) break;
+          }
+        } else if (resp) {
+          lastStatus = resp.status;
+        }
       } catch (e) {}
     }
-    if (!r) throw new Error("拉取题库文件失败（HTTP " + (lastStatus || "网络异常") + "）");
-    const bankData = await r.json();
+    if (!bankData) throw new Error("拉取题库文件失败（HTTP " + (lastStatus || "网络异常") + "）");
     bankData.isOfficial = true;
     bankData.officialOrder = item.order || 99;
     bankData.officialVersion = catalog.version;

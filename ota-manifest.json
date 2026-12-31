@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.20",
-  "webVersionCode": 60,
+  "webVersion": "4.21",
+  "webVersionCode": 61,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
-  "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "① 万能导题引擎升级：全面兼容学习通/超星导出 Word/PDF 的标号换行与裸字母选项，自动分章与清洗知识点噪音；② 公共题库升级 2 层大类分区（大学期末 / 河北专升本），上架河北专升本 12 年生理学(856题) & 人体解剖学(718题)官方真题库；③ 科目大厅新增「按教材章节 ↔ 按年份套卷」双视图一键切换，进度与错题双向互通。",
+  "apkDownloadUrl": "https://nuandeng.top/apk",
+  "changelog": "① 官网 nuandeng.top 首页右上角新增「↓ App」极速下载入口（仅网页版显示，装好安卓包自动隐藏）并启用纯英文官方下载短链 https://nuandeng.top/apk（微信内自动引导跳浏览器）；② 公共题库「诊断学期末冲刺」全面升级为 621 题大纲全覆盖版（含 100 张高频闪卡与全套 AI 题眼秒选），旧版已领用户支持一键保留进度升级。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "a8b17ca49346c45278240fc23bd0799bce79049f1f03454494455ffbde74b957",
-      "size": 59002
+      "sha256": "7e407ef0b741d8fbe45b8425dbcdb01a560b3869aed7e2094341b8cd2b9c38d1",
+      "size": 59153
     },
     {
       "path": "manifest.webmanifest",
@@ -24,8 +24,8 @@
     },
     {
       "path": "js/store.js",
-      "sha256": "656916a10545ef08f0c8af8263ce9b3d12924729187052bb33bcf95e493a9f81",
-      "size": 33916
+      "sha256": "92039ab80c0c2b1ee084cab5269bc4774e4d0938bf59eedbb097804962e5aa3d",
+      "size": 34285
     },
     {
       "path": "js/parser.js",
@@ -49,13 +49,13 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "75680b6d2bbf0421a262a59542b1d5802deae3800e5761b81397d59af7621a42",
-      "size": 236153
+      "sha256": "55a978a4ac40f2540f44c9e7fda20433a2d848ece8503aae4fddad415e7806bc",
+      "size": 236690
     },
     {
       "path": "banks/manifest.json",
-      "sha256": "947a494c16260fa5da396c9a0db3b463dec02a8808086b5a7ddf309adefeecd5",
-      "size": 2788
+      "sha256": "19497e3d48a74a2476fb7b04e855bd4ca8effa77224ee8628b02fbfbad40ef0f",
+      "size": 2843
     },
     {
       "path": "icons/icon-192.png",
