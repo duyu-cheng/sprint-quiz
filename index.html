@@ -10,9 +10,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="暖灯" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/png" href="icons/favicon.png?v=4.22" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=4.22" />
-  <link rel="stylesheet" href="css/styles.css?v=4.22" />
+  <link rel="icon" type="image/png" href="icons/favicon.png?v=4.23" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=4.23" />
+  <link rel="stylesheet" href="css/styles.css?v=4.23" />
 </head>
 <body>
 
@@ -55,7 +55,7 @@
               </button>
             </div>
             <div class="welcome-mascot" aria-hidden="true">
-              <img src="icons/icon-192.png?v=4.22" alt="暖灯" class="welcome-owl-img" />
+              <img src="icons/icon-192.png?v=4.23" alt="暖灯" class="welcome-owl-img" />
             </div>
           </section>
 
@@ -187,7 +187,7 @@
             </button>
             <button class="me-row" onclick="App.checkAppUpdate(true)">
               <span class="me-row-l"><strong>检查更新</strong><small id="meUpdateSub">支持自动热更新，无需重装 App，题库永不丢失</small></span>
-              <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.22</span> ›</span>
+              <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.23</span> ›</span>
             </button>
           </section>
 
@@ -209,13 +209,13 @@
         </div>
       </div>
 
-      <div class="me-footer-note" id="meFooterNote">暖灯 v4.22 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
+      <div class="me-footer-note" id="meFooterNote">暖灯 v4.23 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
     </main>
 
     <!-- 底部固定 4-Tab 原生导航栏（平板横屏 ≥900px 自动转为左侧独立 HD 导航栏） -->
     <nav class="app-bottom-nav" id="appBottomNav" aria-label="主导航">
       <div class="rail-brand" onclick="App.switchMainTab('home')" title="暖灯">
-        <img src="icons/icon-192.png?v=4.22" alt="暖灯" class="rail-brand-owl" />
+        <img src="icons/icon-192.png?v=4.23" alt="暖灯" class="rail-brand-owl" />
         <span class="rail-brand-name">暖灯</span>
       </div>
       <div class="bnav-items">
@@ -710,11 +710,11 @@
           <div id="redeemMsgBox" style="font-size:0.84rem;display:none"></div>
 
           <div class="redeem-rules-box">
-            <div class="redeem-rules-title">⚡ 透明扣点说明（默认千问 qwen-plus 精讲）</div>
+            <div class="redeem-rules-title">⚡ 极简透明扣点（全功能统一 1 点）</div>
             <ul class="redeem-rules-list">
-              <li><strong>1 点</strong>：单题 4 格秒懂精讲 / 问 AI 老师 1 轮 / 同考点变式 / 简答批改</li>
-              <li><strong>2 点</strong>：生成高频闪卡 / 冲刺路线 / 批量加工每批 12 题（自动切 qwen-flash 省点）</li>
-              <li><strong>防坑保障</strong>：上游波动自动退点；同码支持最多 3 台设备共用，无需自己折腾 API Key</li>
+              <li><strong>单题深度精讲 = 1 点</strong>：4 格秒懂精讲 / 问 AI 老师 / 同考点变式 / 简答批改（默认千问 qwen-plus）</li>
+              <li><strong>大题库批量加工 = 1 点/批</strong>：每批 15 题仅扣 1 点（自动走 qwen-flash，1,200 题满血加工仅约 82 点）</li>
+              <li><strong>防坑保障</strong>：上游波动自动退点；同码支持最多 3 台设备共用，免配 API Key 开箱即用</li>
             </ul>
           </div>
         </div>
@@ -1071,11 +1071,11 @@
   <div class="toast" id="toast"></div>
 
   <!-- 应用核心模块（导题解析库 vendor/* 改为按需懒加载，首屏瘦身 80%+） -->
-  <script src="js/store.js?v=4.22"></script>
-  <script src="js/parser.js?v=4.22"></script>
-  <script src="js/ai.js?v=4.22"></script>
-  <script src="js/exporter.js?v=4.22"></script>
-  <script src="js/sync.js?v=4.22"></script>
-  <script src="js/app.js?v=4.22"></script>
+  <script src="js/store.js?v=4.23"></script>
+  <script src="js/parser.js?v=4.23"></script>
+  <script src="js/ai.js?v=4.23"></script>
+  <script src="js/exporter.js?v=4.23"></script>
+  <script src="js/sync.js?v=4.23"></script>
+  <script src="js/app.js?v=4.23"></script>
 </body>
 </html>

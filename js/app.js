@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.22";
-  const APP_WEB_VERSION_CODE = 62;
+  const APP_WEB_VERSION = "4.23";
+  const APP_WEB_VERSION_CODE = 63;
   const DEFAULT_APK_URL = "https://nuandeng.top/apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
@@ -5056,14 +5056,15 @@ D. 芽孢
     const stats = Parser.summarizeQuestions(currentBank.questions || []);
     const missing = stats.total - stats.withCue;
 
-    const estBatches = Math.max(1, Math.ceil(missing / 12));
-    const estSec = Math.max(8, Math.ceil(estBatches / 4) * 8);
-    const estPts = estBatches * 2 + 4;
+    const perBatch = redeemOn ? 15 : Math.max(5, Math.min(20, Number(cfg.batchSize) || 12));
+    const estBatches = missing > 0 ? Math.ceil(missing / perBatch) : 0;
+    const estSec = Math.max(8, Math.ceil(Math.max(1, estBatches) / 4) * 8);
+    const estPts = estBatches + 2;
     if (redeemOn) {
       const m = cfg.redeemMeta || {};
       const leftTxt = m.quotaLeft !== undefined ? `剩 <strong>${m.quotaLeft}</strong> 点` : "已激活";
       document.getElementById("byokStatusBanner").innerHTML =
-        `🎁 <strong>${esc(m.planLabel || "AI 能量码")}</strong>（${leftTxt}）· 待补 <strong>${missing}</strong> 题（全库加工约需 <strong>${estPts} 点</strong>，约 ${estSec} 秒）`;
+        `🎁 <strong>${esc(m.planLabel || "AI 能量码")}</strong>（${leftTxt}）· 待补 <strong>${missing}</strong> 题（全库加工仅需 <strong>${estPts} 点</strong>，每批 15 题 = 1 点，约 ${estSec} 秒）`;
     } else {
       document.getElementById("byokStatusBanner").innerHTML = ready
         ? `✅ 模型 <strong>${esc(cfg.model)}</strong> · 已补 <strong>${stats.withCue}/${stats.total}</strong> 题 · 剩余 <strong>${missing}</strong> 题（约 <strong>${estSec} 秒</strong>）`

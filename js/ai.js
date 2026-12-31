@@ -669,7 +669,8 @@
     const effCfg = opts.batchModel ? Object.assign({}, cfg, { model: opts.batchModel }) : cfg;
     const suggestedFast = !opts.batchModel ? getSuggestedFastModel(effCfg) : "";
     const fastCfg = suggestedFast ? Object.assign({}, effCfg, { model: suggestedFast }) : effCfg;
-    const batchSize = Math.max(5, Math.min(20, Number(cfg.batchSize) || 12));
+    const defaultBatchSize = isRedeemMode(cfg) ? 15 : (Number(cfg.batchSize) || 12);
+    const batchSize = Math.max(5, Math.min(20, defaultBatchSize));
     const resultSummary = { updatedQs: 0, failedQs: 0, cardsCount: 0, planDays: 0, fastErrors: [] };
 
     const chapCounts = {};

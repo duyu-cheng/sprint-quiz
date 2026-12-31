@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.22",
-  "webVersionCode": 62,
+  "webVersion": "4.23",
+  "webVersionCode": 63,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://nuandeng.top/apk",
-  "changelog": "① 上线「🎁 8 位兑换码免配置 AI 卡密中转」：输入 8 位兑换码即可直接使用 4 格 AI 秒杀精讲（默认千问 qwen-plus，批量自动切 qwen-flash 省点）、问 AI 老师、变式自测与全库加工，无需自己折腾 API Key，同时 100% 保留「自带 API Key」极客双轨；② 实时显示剩余点数、有效期与活跃设备数，支持上游波动自动退点与手机平板共用余额。",
+  "changelog": "① 8 位 AI 兑换码全功能统一降为「1 点/次」：大题库批量加工默认提速至 15 题/批且每批仅扣 1 点（1,200 题满血加工直降 60%，仅约 82 点），单题 4 格精讲继续走高质千问 qwen-plus 仅扣 1 点；② 同步升级期末能量码至 500 点、学期畅刷码至 1,500 点。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "7d38be5c4a8d474c2f5c170c6b6fc8c7ba2b4540aed9403247fb379a2dc939e9",
-      "size": 61758
+      "sha256": "35417514ca321b6659c0dccfeed13c9bf95c34571046b83eb0707d9b91f8e0fa",
+      "size": 61809
     },
     {
       "path": "manifest.webmanifest",
@@ -34,8 +34,8 @@
     },
     {
       "path": "js/ai.js",
-      "sha256": "137dc5bb51da37c551bad3370fb06ef9c9eaf76a7b8669f1c1fc5a2a3dcc120c",
-      "size": 57148
+      "sha256": "2e0895c5c026dd59baf8ecb1b03699d1eea95ba3db52008bb575a1a2a15ccb8e",
+      "size": 57222
     },
     {
       "path": "js/exporter.js",
@@ -49,8 +49,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "fead3213ed023bacf2777fc929ade745ab535cec04a46b471d9db7c9b5841152",
-      "size": 246315
+      "sha256": "17f55de5501b60bb81d5965c59a25679d8ba825bbe59e3d9a075a59c5acd4217",
+      "size": 246452
     },
     {
       "path": "banks/manifest.json",
