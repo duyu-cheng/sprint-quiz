@@ -1,15 +1,15 @@
 {
-  "webVersion": "4.18",
-  "webVersionCode": 58,
+  "webVersion": "4.19",
+  "webVersionCode": 59,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 新增「🎲 蒙对·收错题」：答对时可一键标为蒙对收入错题本并自动打标，云同步防误清，下次独立答对自动毕业；\n2. 新增「🏷️ 错题归因」：答错/蒙对时支持 1 秒点选高频错因或自定义标签，错题本支持按错因精准筛刷；\n3. 升级「📝 我的笔记」：支持每题手写多行文字笔记（双向云同步）+ 最多 2 张自动压缩插图（点图灯箱放大）。",
+  "changelog": "修复手机端触碰错因条误触发左滑切下一题：错因胶囊改为自动折行全展示无需左右滑动，并屏蔽错因区切题手势冒泡；顺手优化解析底栏按钮紧凑排布。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "1fb10e8f3fa165adf4ef8872a50c2a6f667471bb7d112bf8b7e4e3e5bc88869d",
+      "sha256": "98fefc512c02ec785a11810b63a5470d823f1252f8715ec1fe51573c1ad8f1d4",
       "size": 58924
     },
     {
@@ -19,8 +19,8 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "a92369c16ca1eeeefb5d6ca7ed30a86d44908b071cc453e2dcc8a49390861454",
-      "size": 94112
+      "sha256": "dcc1d5de68ee2e80620a455d07bd1f20582b178f3e54af81e4600825eb4ea160",
+      "size": 94032
     },
     {
       "path": "js/store.js",
@@ -49,8 +49,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "2d41327c04e76da20453f6869cc9864da26b4f21331ce5fd5194aef11a32b00b",
-      "size": 227006
+      "sha256": "bed7be6de02d4cb3d3a9305d01b584054c983ab51909a638b2c545418b9e0be9",
+      "size": 227121
     },
     {
       "path": "banks/manifest.json",

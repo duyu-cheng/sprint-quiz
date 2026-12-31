@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.18";
-  const APP_WEB_VERSION_CODE = 58;
+  const APP_WEB_VERSION = "4.19";
+  const APP_WEB_VERSION_CODE = 59;
   const DEFAULT_APK_URL = "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
@@ -3915,6 +3915,7 @@
       if (!e.touches || e.touches.length !== 1) return;
       const tag = (e.target && e.target.tagName) || "";
       if (["INPUT", "TEXTAREA", "SELECT"].includes(tag)) return;
+      if (e.target && e.target.closest && e.target.closest(".wrong-reason-bar, .wr-pills, .my-note-imgs")) return;
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
       dx = 0;

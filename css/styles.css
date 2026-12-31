@@ -1953,13 +1953,13 @@ body.in-pure-quiz .topbar {
   color: var(--accent);
 }
 
-/* v4.18 1A：极简单行横向错因归因胶囊条（仅答错或标蒙对时出现） */
+/* v4.18 1A / v4.19：错因归因胶囊条（自动折行全展示无需滑动，彻底避免误触左滑切题） */
 .wrong-reason-bar {
   margin-top: 10px;
   padding-top: 9px;
   border-top: 1px dashed var(--border);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 7px;
 }
 .wr-label {
@@ -1968,19 +1968,16 @@ body.in-pure-quiz .topbar {
   color: var(--muted);
   white-space: nowrap;
   flex-shrink: 0;
+  margin-top: 4px;
 }
 .wr-pills {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-  padding: 1px 0;
   flex: 1;
   min-width: 0;
 }
-.wr-pills::-webkit-scrollbar { display: none; }
 .wr-pill {
   border: 1px solid var(--border);
   background: var(--bg);
@@ -2475,8 +2472,8 @@ body.in-pure-quiz .topbar {
   background: var(--surface-2);
   color: var(--text);
   border-radius: 999px;
-  padding: 6px 13px;
-  font-size: 0.82rem;
+  padding: 5px 11px;
+  font-size: 0.79rem;
   font-weight: 700;
   cursor: pointer;
   display: inline-flex;
