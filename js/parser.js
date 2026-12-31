@@ -190,6 +190,7 @@
       typeLabel,
       day: Number(q.day) || 1,
       chapter: cleanStr(q.chapter) || "综合章节",
+      topic: cleanStr(q.topic) || "",
       shared: String(q.shared || "").trim(),
       b1: String(q.b1 || "").trim(),
       stem: String(q.stem || "").trim(),
@@ -360,7 +361,10 @@
     const opts = options || {};
     const text = normalizeFullWidth(rawText);
     const { bodyText, ansMap } = extractTrailingAnswerMap(text);
-    const lines = bodyText.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
+    const lines = bodyText
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !/^[•·●○▪▫■□]+$/.test(l));
 
     const questions = [];
     let currentChapter = opts.defaultChapter || "综合章节";
@@ -368,7 +372,7 @@
     let currentTypeLabel = "";
     let currentShared = "";
     let cur = null;
-    let readingField = "stem"; // stem | opts | ans | exp
+    let readingField = "stem"; // stem | opts | ans | exp | meta_skip | my_ans_skip
 
     function pushCurrent() {
       if (!cur) return;
@@ -391,19 +395,25 @@
       readingField = "stem";
     }
 
-    // 过滤 PDF 页眉页脚与学习通/超星导出噪音行（如 "第 6 页" / "3.4分" / "AI讲解"）
-    const pageNoiseRe = /^(?:.{0,30}第\s*\d+\s*页\s*(?:[\/／]\s*)?(?:共\s*\d+\s*页)?|[-—–]\s*\d+\s*[-—–]|Page\s*\d+(?:\s*of\s*\d+)?|\d+(?:\.\d+)?\s*分|AI\s*(?:讲解|解析|答疑))$/i;
+    // 过滤 PDF 页眉页脚与学习通/超星/Word 表单导出噪音行
+    const pageNoiseRe = /^(?:.{0,30}第\s*\d+\s*页\s*(?:[\/／]\s*)?(?:共\s*\d+\s*页)?|[-—–]\s*\d+\s*[-—–]|Page\s*\d+(?:\s*of\s*\d+)?|\d+(?:\.\d+)?\s*分|AI\s*(?:讲解|解析|答疑)|智能分析|未提交|已提交|窗体顶端|窗体底端|题量\s*[:：]\s*\d+.*|作答时间\s*[:：].*|最终成绩.*|本次成绩.*|查看作答记录.*)$/i;
+    // 学习通作业头部标识（上一行通常是章节名）
+    const cxMetaHeaderRe = /^题量\s*[:：]\s*\d+/;
+    // 知识点块头（学习通每题答案下方附带的知识点标签，避免污染答案或下一题）
+    const kpHeaderRe = /^【?\s*知识点\s*】?\s*[:：]?/;
     // 章节标题模式（兼容 "导论练习题" / "绪论" / "第一章练习题" 等）
     const chapterRe = /^(?:第[一二三四五六七八九十百\d]+[章节篇单元讲部分]|Chapter\s*\d+|模块[一二三四五六七八九十\d]+|专题[一二三四五六七八九十\d]+|(?:导论|绪论|总论|前言)\s*(?:练习题|习题|试题|测试)?)\s*[:：、.\s]*(.*)$/i;
-    // 大题型标题模式，如 "一、单项选择题" / "（二）多选题" / "【判断题】"
-    const sectionTypeRe = /^(?:[一二三四五六七八九十]+[、.．\s]|[(（][一二三四五六七八九十\d]+[)）]\s*|【)?\s*(单项选择|单选题|多项选择|多选题|不定项选择|判断题|是非题|填空题|简答题|名词解释|论述题|问答题|病例分析题?|计算题|A1型题|A2型题|A3\/?A4型题|B1型题)(?:】|\s*[\(（].*[\)）]|\s*$)/i;
+    // 大题型标题模式，如 "一、单项选择题" / "一 . 单选题（共14题，70分）" / "（二）多选题" / "【判断题】"
+    const sectionTypeRe = /^(?:[一二三四五六七八九十]+\s*[、.．\s]\s*|[(（][一二三四五六七八九十\d]+[)）]\s*|【)?\s*(单项选择|单选题|多项选择|多选题|不定项选择|判断题|是非题|填空题|简答题|名词解释|论述题|问答题|病例分析题?|计算题|A1型题|A2型题|A3\/?A4型题|B1型题)(?:】|\s*[\(（].*[\)）]|\s*$)/i;
     // 共用题干提示
     const sharedHintRe = /^(?:[(（]?\s*\d+\s*[-~～至]\s*\d+\s*题\s*共用(?:题干|病例|备选答案)[)）]?|共用(?:题干|病例)[:：]?)(.*)$/;
     // 题号开头：1. / 1、 / (1) / （1） / 【1】 / 第1题 / 甚至允许 "6 3." 轻微空格错位或仅题号换行
     const qStartRe = /^(?:第\s*(\d{1,4})\s*题[\.、:：\s]*|[(（【](\d{1,4})[)）】][\.、\s]*|(\d{1,4})\s*[\.、\)）]\s*)(.*)$/;
-    // 答案行（兼容学习通多选 "我的答案:ABD:xx; yy;正确答案:ABD:xx; yy;" / ";正确答案:C:...;" / 理科 "解："）
+    // 答案行（兼容学习通多选 "我的答案:ABD:xx; yy;正确答案:ABD:xx; yy;" / 跨行后的 "...;正确答案:C:...;" / 理科 "解："）
     const ansLineRe = /^(?:[;；:：、\s]*)(?:我的答案\s*[:：].*?)?(?:【?\s*(?:参考答案|标准答案|正确答案|答案|答|解|解答|Answer)\s*】?)\s*[:：]\s*(.*)$/i;
     const ansLineLooseRe = /^(?:【\s*(?:参考答案|标准答案|正确答案|答案)\s*】)\s*(.*)$/i;
+    const cxWrappedAnsRe = /(?:^|[;；\s])(?:正确答案|参考答案|标准答案)\s*[:：]\s*(.*)$/i;
+    const cxMyAnsOnlyRe = /^我的答案\s*[:：]/;
     // 解析行
     const expLineRe = /^(?:【?\s*(?:答案解析|试题解析|名师解析|解析|详解|分析|Explanation)\s*】?)\s*[:：]?\s*(.*)$/i;
     // 题眼/秒选行（如果导入的是已经带题眼的文本）
@@ -443,7 +453,7 @@
       let qType = currentTypeHint;
       let qTypeLabel = currentTypeLabel;
       let cleanRest = String(restText || "").trim();
-      const tagM = cleanRest.match(/^[【\[\(（](单选|多选|判断|填空|简答|名词解释|论述|不定项|A1|A2|A3|A4|B1)题?[】\]\)）]\s*(.*)$/);
+      const tagM = cleanRest.match(/^[【\[\(（]\s*(单选|多选|判断|填空|简答|名词解释|论述|不定项|A1|A2|A3|A4|B1)题?(?:\s*[,，、;；\s]\s*[^】\]\)）]{1,24})?\s*[】\]\)）]\s*(.*)$/);
       if (tagM) {
         qType = detectTypeFromLabel(tagM[1]);
         qTypeLabel = tagM[1].endsWith("题") || tagM[1] === "名词解释" ? tagM[1] : tagM[1] + "题";
@@ -473,8 +483,22 @@
       const nextLine = lines[i + 1] || "";
       const next2Line = lines[i + 2] || "";
 
-      // 0. 忽略页眉页脚噪音行
+      // 0.0 学习通/超星章节头识别：紧邻 "题量: xx 满分: xx" 上方的短标题行
+      if (cxMetaHeaderRe.test(nextLine) && line.length >= 2 && line.length <= 36 && !pageNoiseRe.test(line) && !ansLineRe.test(line)) {
+        pushCurrent();
+        currentChapter = stripBullet(line).replace(/^#+\s*/, "").trim();
+        currentShared = "";
+        continue;
+      }
+
+      // 0. 忽略页眉页脚与学习通表单噪音行
       if (pageNoiseRe.test(line)) continue;
+
+      // 0.5 知识点块头（跳过后续知识点标签行，避免污染答案/解析）
+      if (cur && kpHeaderRe.test(line)) {
+        readingField = "meta_skip";
+        continue;
+      }
 
       // 1. 显式章节标题
       if (chapterRe.test(line) && line.length <= 45) {
@@ -503,8 +527,11 @@
         continue;
       }
 
-      // 4. 显式答案行（兼容学习通 "正确答案:ABC:选项文字;" / "答案：E (CD28)" / 同行 "答案：C 解析：..."）
-      const aMatch = line.match(ansLineRe) || line.match(ansLineLooseRe);
+      // 4. 显式答案行（兼容学习通 "正确答案:ABC:选项文字;" / 跨行 "我的答案:...\n...;正确答案:ABC:..." / "答案：E (CD28)" / 同行 "答案：C 解析：..."）
+      let aMatch = line.match(ansLineRe) || line.match(ansLineLooseRe);
+      if (!aMatch && cur && readingField === "my_ans_skip") {
+        aMatch = line.match(cxWrappedAnsRe);
+      }
       if (aMatch && cur) {
         const val = aMatch[1].trim();
         const inlineExpSplit = val.split(/\s*(?:【?\s*(?:答案解析|解析|详解)\s*】?)\s*[:：]\s*/);
@@ -527,6 +554,12 @@
         } else {
           readingField = "ans";
         }
+        continue;
+      }
+
+      // 4.5 学习通跨行 "我的答案:..."（正确答案在下一行时，先截断选项防止污染 E 选项）
+      if (cur && cxMyAnsOnlyRe.test(line)) {
+        readingField = "my_ans_skip";
         continue;
       }
 
@@ -556,21 +589,78 @@
         continue;
       }
 
-      // 7. 选项行（兼容学习通/Word 列表圆点前缀 "• A. xxx" / "● B. xxx"）
+      // 7. 选项行（兼容同行 "• A. xxx" / 标号换行 "• A.\nxxx" / 学习通未提交版裸字母换行 "A\nxxx"）
       const lineNoBullet = stripBullet(line);
-      if (cur && /^[A-F][\.、\)\）]\s*\S/.test(lineNoBullet)) {
-        const splitOpts = splitInlineOptions(lineNoBullet);
-        if (splitOpts && splitOpts.length) {
+      if (cur && readingField !== "meta_skip" && readingField !== "my_ans_skip") {
+        // 7a. 同行选项：A. xxx / • A. xxx / A. xxx  B. yyy
+        if (/^[A-F][\.、\)\）]\s*\S/.test(lineNoBullet)) {
+          const splitOpts = splitInlineOptions(lineNoBullet);
+          if (splitOpts && splitOpts.length) {
+            const existingLetters = new Set(cur.opts.map((o) => o[0]));
+            const isDuplicateRestart = existingLetters.has(splitOpts[0].letter) && cur.opts.length >= 2;
+            if (!isDuplicateRestart) {
+              splitOpts.forEach((so) => {
+                if (cur.opts.length < 6) {
+                  cur.opts.push(`${so.letter}. ${so.text}`);
+                }
+              });
+              readingField = "opts";
+              continue;
+            }
+          }
+        }
+
+        // 7b. 选项标号与内容分占两行（如 "A.\n春秋时期" 或 "• B.\n西汉末年"）
+        const splitLabelM = lineNoBullet.match(/^([A-F])[\.、\)\）]$/);
+        if (splitLabelM && nextLine) {
+          const letter = splitLabelM[1];
           const existingLetters = new Set(cur.opts.map((o) => o[0]));
-          const isDuplicateRestart = existingLetters.has(splitOpts[0].letter) && cur.opts.length >= 2;
-          if (!isDuplicateRestart) {
-            splitOpts.forEach((so) => {
-              if (cur.opts.length < 6) {
-                cur.opts.push(`${so.letter}. ${so.text}`);
-              }
-            });
+          const nextClean = stripBullet(nextLine);
+          const nextIsValidOptText =
+            nextClean &&
+            !/^[A-F](?:[\.、\)\）])?$/.test(nextClean) &&
+            !ansLineRe.test(nextLine) &&
+            !cxMyAnsOnlyRe.test(nextLine) &&
+            !pageNoiseRe.test(nextLine) &&
+            !sectionTypeRe.test(nextLine);
+          if (!existingLetters.has(letter) && cur.opts.length < 6 && nextIsValidOptText) {
+            cur.opts.push(`${letter}. ${nextClean}`);
             readingField = "opts";
+            i++;
             continue;
+          }
+        }
+
+        // 7c. 学习通未提交版裸字母换行选项（如 "A\n胃\nB\n大肠\nC\n小肠..."，严格按 A->B->C 顺序校验防误伤英文）
+        const bareLabelM = lineNoBullet.match(/^([A-F])$/);
+        if (bareLabelM && nextLine && cur.opts.length < 6) {
+          const letter = bareLabelM[1];
+          const expectedLetter = String.fromCharCode(65 + cur.opts.length);
+          const nextClean = stripBullet(nextLine);
+          const nextIsValidOptText =
+            nextClean &&
+            !/^[A-F](?:[\.、\)\）])?$/.test(nextClean) &&
+            !ansLineRe.test(nextLine) &&
+            !cxMyAnsOnlyRe.test(nextLine) &&
+            !pageNoiseRe.test(nextLine) &&
+            !sectionTypeRe.test(nextLine) &&
+            !qStartRe.test(nextLine);
+          if (letter === expectedLetter && nextIsValidOptText) {
+            let confirmed = cur.opts.length > 0;
+            if (!confirmed) {
+              // 首个裸字母 A：向后 6 行内必须能看到对应的裸字母 B，杜绝误判普通英文句首 "A"
+              for (let k = i + 2; k <= Math.min(lines.length - 1, i + 7); k++) {
+                const lk = stripBullet(lines[k]);
+                if (lk === "B") { confirmed = true; break; }
+                if (qStartRe.test(lines[k]) || sectionTypeRe.test(lines[k]) || ansLineRe.test(lines[k])) break;
+              }
+            }
+            if (confirmed) {
+              cur.opts.push(`${letter}. ${nextClean}`);
+              readingField = "opts";
+              i++;
+              continue;
+            }
           }
         }
       }
@@ -597,9 +687,11 @@
       if (qMatch) {
         const qNum = parseInt(qMatch[1] || qMatch[2] || qMatch[3], 10);
         const rest = (qMatch[4] || "").trim();
-        // 避免把简答题/计算题答案里的 "(1) xxx" / "1. xxx" 误判为新题目（仅限无选项的主观题）：
+        const hasExplicitTypeTag = /^[【\[\(（]\s*(单选|多选|判断|填空|简答|名词解释|论述|不定项|A1|A2|A3|A4|B1)/.test(rest);
+        // 避免把简答题/计算题答案里的 "(1) xxx" / "1. xxx" 误判为新题目（仅限无选项的主观题且不带题型标签）：
         const isAnswerSubPoint =
           cur &&
+          !hasExplicitTypeTag &&
           cur.opts.length === 0 &&
           (readingField === "ans" || readingField === "exp") &&
           qNum <= 10 &&
@@ -612,7 +704,7 @@
       }
 
       // 8.5 隐式章节标题识别（如 Word 中不带“第X章”的 "抗原" / "抗体" / "适应性免疫" / "超敏反应"）
-      const atBoundary = !cur || readingField === "ans" || readingField === "exp";
+      const atBoundary = !cur || readingField === "ans" || readingField === "exp" || readingField === "meta_skip";
       if (atBoundary && !isOptionALine(nextLine)) {
         const isStyledHeading = headingSet.has(line) && line.length <= 30;
         const isPlainChapter = looksLikeChapterHeading(line);
@@ -633,7 +725,7 @@
 
       // 8.6 无题号题目识别（兼容学习通/教师整理文档中直接“题干 + A. 选项”而无数字编号的题目）
       const canStartUnnumbered = atBoundary || (cur && cur.opts.length >= 2);
-      if (canStartUnnumbered && !noteLineRe.test(line) && !isAnyOptionLine(line)) {
+      if (canStartUnnumbered && !noteLineRe.test(line) && !isAnyOptionLine(line) && readingField !== "meta_skip") {
         // 情况 1：下一行直接是选项 A.（最常见，如 "免疫的现代概念是\nA.机体..." 或 漏答案后的下一道无题号题）
         if (isOptionALine(nextLine)) {
           startNewQuestion(0, line);
@@ -661,10 +753,16 @@
 
       // 9. 续行拼接
       if (cur) {
+        if (readingField === "meta_skip" || readingField === "my_ans_skip") {
+          continue;
+        }
         if (readingField === "exp") {
           cur.origExp += (cur.origExp ? "\n" : "") + line;
         } else if (readingField === "ans") {
-          cur.ans += (cur.ans ? "\n" : "") + line;
+          // 已经拿到了选择题规范字母答案（如学习通多行选项文本续行）时，不再把余下汉字拼进 ans
+          if (!(cur.opts.length >= 2 && /^[A-F]{1,6}$/.test(cur.ans))) {
+            cur.ans += (cur.ans ? "\n" : "") + line;
+          }
         } else if (readingField === "opts" && cur.opts.length > 0) {
           // 可能是选项跨行，或者同行末尾粘了答案
           cur.opts[cur.opts.length - 1] += " " + line;
@@ -1150,7 +1248,10 @@
         icon: data.icon || "",
         desc: data.desc || "",
         targetDays: data.targetDays || (plan.length || opts.targetDays || 7),
-        aiEnhanced: !!data.aiEnhanced
+        aiEnhanced: !!data.aiEnhanced,
+        chapterLabel: data.chapterLabel || "",
+        topicLabel: data.topicLabel || "",
+        topicOrder: Array.isArray(data.topicOrder) ? data.topicOrder : []
       };
     }
 
@@ -1182,6 +1283,7 @@
         typeLabel: tLabel,
         day: q.day || 1,
         chapter: q.chapter || q.chap || q.category || "综合章节",
+        topic: q.topic || q.textbookChapter || "",
         shared: q.shared || "",
         b1: q.b1 || "",
         stem: String(q.stem || q.question || q.title || "").replace(/\[\[.*?\]\]/g, " ____ "),

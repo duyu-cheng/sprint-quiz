@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.19";
-  const APP_WEB_VERSION_CODE = 59;
+  const APP_WEB_VERSION = "4.20";
+  const APP_WEB_VERSION_CODE = 60;
   const DEFAULT_APK_URL = "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
@@ -60,7 +60,9 @@
   // v4.0 原生 4-Tab 壳状态 + 题库方案 1 公共库缓存
   let mainTab = "home"; // home | banks | cards | me
   let quizReturnTarget = "shell"; // shell | hub
-  let publicCatalogCache = null; // { version, banks: [...] }
+  let publicCatalogCache = null; // { version, categories, banks: [...] }
+  let publicBankCat = "all"; // all | 大学期末 | 河北专升本
+  let publicBankSub = "all"; // all | 专业课 | 公共课 ...
   let actionBankId = null;
 
   // 闪卡状态
@@ -1343,38 +1345,131 @@
     openImportModal(true);
   }
 
-  async function openPublicBanksSheet() {
+  function setPublicBankCat(cat) {
+    publicBankCat = String(cat || "all");
+    publicBankSub = "all";
+    renderPublicBanksSheet();
+  }
+
+  function setPublicBankSub(sub) {
+    publicBankSub = String(sub || "all");
+    renderPublicBanksSheet();
+  }
+
+  function getFilteredPublicEntries(entries) {
+    let list = entries || [];
+    if (publicBankCat !== "all") {
+      list = list.filter((e) => (e.category || "大学期末") === publicBankCat);
+    }
+    if (publicBankCat !== "all" && publicBankSub !== "all") {
+      list = list.filter((e) => (e.subGroup || "") === publicBankSub);
+    }
+    return list;
+  }
+
+  function renderPublicBanksSheet() {
     const list = document.getElementById("publicBanksList");
-    list.innerHTML = `<div style="text-align:center;padding:24px;color:var(--muted)">⏳ 正在读取公共题库目录...</div>`;
-    document.getElementById("sheetPublicBanks")?.classList.add("open");
-    banks = await Store.listBanks();
-    const ownedIds = new Set(banks.map((b) => b.id));
-    publicCatalogCache = await Store.fetchPublicCatalog();
-    const entries = publicCatalogCache.banks || [];
+    if (!list) return;
+    const entries = (publicCatalogCache && publicCatalogCache.banks) || [];
     if (!entries.length) {
       list.innerHTML = `<div style="text-align:center;padding:24px;color:var(--muted)">当前离线或暂无公共题库，请直接点「+ 导入题库」使用自己的文件。</div>`;
       return;
     }
 
-    const unclaimedCnt = entries.filter((e) => !ownedIds.has(e.id)).length;
-    const rowsHtml = entries.map((item) => {
+    const ownedIds = new Set(banks.map((b) => b.id));
+    // 提取非空大类（按 manifest.categories 顺序，不显示空货架）
+    const rawCats = (publicCatalogCache && Array.isArray(publicCatalogCache.categories) && publicCatalogCache.categories.length)
+      ? publicCatalogCache.categories
+      : [...new Set(entries.map((e) => e.category || "大学期末"))];
+    const activeCats = rawCats.filter((c) => entries.some((e) => (e.category || "大学期末") === c));
+    entries.forEach((e) => {
+      const c = e.category || "大学期末";
+      if (!activeCats.includes(c)) activeCats.push(c);
+    });
+    if (publicBankCat !== "all" && !activeCats.includes(publicBankCat)) {
+      publicBankCat = "all";
+      publicBankSub = "all";
+    }
+
+    const catTabsHtml = activeCats.length >= 2
+      ? `<div class="pub-cat-tabs" role="tablist">
+          <button type="button" class="pub-cat-tab ${publicBankCat === "all" ? "active" : ""}" onclick="App.setPublicBankCat('all')">全部 (${entries.length})</button>
+          ${activeCats.map((c) => {
+            const cnt = entries.filter((e) => (e.category || "大学期末") === c).length;
+            const safeC = c.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+            return `<button type="button" class="pub-cat-tab ${publicBankCat === c ? "active" : ""}" onclick="App.setPublicBankCat('${safeC}')">${esc(c)} (${cnt})</button>`;
+          }).join("")}
+        </div>`
+      : "";
+
+    // 仅在选中某一大类且存在 >=2 个非空子分类时，才显示第二层筛选胶囊（绝不露空货架）
+    let subPillsHtml = "";
+    if (publicBankCat !== "all") {
+      const inCat = entries.filter((e) => (e.category || "大学期末") === publicBankCat);
+      const subs = [...new Set(inCat.map((e) => String(e.subGroup || "").trim()).filter(Boolean))];
+      if (subs.length >= 2) {
+        if (publicBankSub !== "all" && !subs.includes(publicBankSub)) publicBankSub = "all";
+        subPillsHtml = `<div class="pub-sub-pills">
+          <button type="button" class="pub-sub-pill ${publicBankSub === "all" ? "active" : ""}" onclick="App.setPublicBankSub('all')">全部 (${inCat.length})</button>
+          ${subs.map((s) => {
+            const scnt = inCat.filter((e) => (e.subGroup || "") === s).length;
+            const safeS = s.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+            return `<button type="button" class="pub-sub-pill ${publicBankSub === s ? "active" : ""}" onclick="App.setPublicBankSub('${safeS}')">${esc(s)} (${scnt})</button>`;
+          }).join("")}
+        </div>`;
+      } else {
+        publicBankSub = "all";
+      }
+    }
+
+    const visible = getFilteredPublicEntries(entries);
+    const unclaimedList = visible.filter((e) => !ownedIds.has(e.id));
+
+    const rowsHtml = visible.map((item) => {
       const owned = ownedIds.has(item.id);
+      const tagChips = [];
+      if (publicBankCat === "all" && item.category) {
+        tagChips.push(`<span class="pub-tag accent">${esc(item.category)}</span>`);
+      }
+      if (item.subGroup) {
+        tagChips.push(`<span class="pub-tag">${esc(item.subGroup)}</span>`);
+      }
+      if (Array.isArray(item.tags)) {
+        item.tags.slice(0, 2).forEach((tg) => {
+          tagChips.push(`<span class="pub-tag ${/双视图|真题/.test(tg) ? "accent" : ""}">${esc(tg)}</span>`);
+        });
+      }
+      const fcMeta = item.flashcards ? ` · ${item.flashcards} 闪卡` : "";
       return `<div class="pub-row">
         <div class="pub-row-info">
           <div class="pub-row-title">${esc(item.icon || "📘")} ${esc(item.name)}</div>
-          <div class="pub-row-meta">${item.count || ""} 题${item.desc ? " · " + esc(item.desc.slice(0, 26)) : ""}</div>
+          ${tagChips.length ? `<div class="pub-row-tags">${tagChips.join("")}</div>` : ""}
+          <div class="pub-row-meta">${item.count || ""} 题${fcMeta}${item.desc ? " · " + esc(item.desc.slice(0, 32)) : ""}</div>
         </div>
         ${owned
-          ? `<button class="shell-chip" onclick="App.closeSheet('sheetPublicBanks');App.openBankPure('${item.id}')">✓ 去刷题</button>`
+          ? `<button class="shell-chip" onclick="App.closeSheet('sheetPublicBanks');App.openBank('${item.id}','chapters')">✓ 去刷题</button>`
           : `<button class="shell-chip primary" id="claimBtn_${item.id}" onclick="App.claimPublicBankUI('${item.id}')">+ 领取</button>`
         }
       </div>`;
     }).join("");
 
-    const allBtnHtml = unclaimedCnt > 1
-      ? `<button class="btn" style="width:100%;margin-top:4px" onclick="App.claimAllPublicBanksUI()">一键领取全部剩余 ${unclaimedCnt} 科</button>`
+    const batchLabel = publicBankCat === "all"
+      ? `一键领取全部剩余 ${unclaimedList.length} 科`
+      : `一键领取「${publicBankCat}」剩余 ${unclaimedList.length} 科`;
+    const allBtnHtml = unclaimedList.length > 1
+      ? `<button class="btn" style="width:100%;margin-top:10px" onclick="App.claimPublicCategoryUI()">${esc(batchLabel)}</button>`
       : "";
-    list.innerHTML = rowsHtml + allBtnHtml;
+
+    list.innerHTML = catTabsHtml + subPillsHtml + `<div class="pub-list-stack">${rowsHtml}</div>` + allBtnHtml;
+  }
+
+  async function openPublicBanksSheet() {
+    const list = document.getElementById("publicBanksList");
+    list.innerHTML = `<div style="text-align:center;padding:24px;color:var(--muted)">⏳ 正在读取公共题库目录...</div>`;
+    document.getElementById("sheetPublicBanks")?.classList.add("open");
+    banks = await Store.listBanks();
+    publicCatalogCache = await Store.fetchPublicCatalog();
+    renderPublicBanksSheet();
   }
 
   async function claimPublicBankUI(bankId) {
@@ -1384,7 +1479,8 @@
       const b = await Store.claimPublicBank(bankId);
       setActiveBankId(b.id);
       toast(`✅ 已领取《${b.name}》到我的题库！`);
-      await openPublicBanksSheet();
+      banks = await Store.listBanks();
+      renderPublicBanksSheet();
       if (mainTab === "home") await renderHome();
       if (mainTab === "banks") await renderBanksTab();
     } catch (e) {
@@ -1393,13 +1489,36 @@
     }
   }
 
+  async function claimPublicCategoryUI() {
+    const entries = (publicCatalogCache && publicCatalogCache.banks) || [];
+    const ownedIds = new Set(banks.map((b) => b.id));
+    const targets = getFilteredPublicEntries(entries).filter((e) => !ownedIds.has(e.id));
+    if (!targets.length) return;
+    toast(`⏳ 正在领取 ${targets.length} 科题库...`);
+    let okCnt = 0;
+    for (const item of targets) {
+      try {
+        const b = await Store.claimPublicBank(item.id);
+        okCnt++;
+        if (okCnt === 1) setActiveBankId(b.id);
+      } catch (e) {
+        console.warn("Claim failed:", item.id, e);
+      }
+    }
+    banks = await Store.listBanks();
+    toast(`✅ 已领取 ${okCnt} 科公共题库！`);
+    renderPublicBanksSheet();
+    if (mainTab === "home") await renderHome();
+    if (mainTab === "banks") await renderBanksTab();
+  }
+
   async function claimAllPublicBanksUI() {
     toast("⏳ 正在领取全部公共题库...");
     const res = await Store.syncOfficialBanks(true);
     banks = await Store.listBanks();
     if (banks.length && !prefs.activeBankId) setActiveBankId(banks[0].id);
     toast(`✅ 已领取 ${res.synced} 科公共题库！`);
-    await openPublicBanksSheet();
+    renderPublicBanksSheet();
     if (mainTab === "home") await renderHome();
     if (mainTab === "banks") await renderBanksTab();
   }
@@ -1521,13 +1640,81 @@
     syncHubFilterCount();
   }
 
+  function bankHasTopics(bank) {
+    return !!(bank && (bank.questions || []).some((q) => q.topic && String(q.topic).trim()));
+  }
+
+  function getChapGroupMode(bank) {
+    if (!bankHasTopics(bank)) return "chapter";
+    const map = prefs && prefs.chapGroupMode && typeof prefs.chapGroupMode === "object" ? prefs.chapGroupMode : {};
+    return map[bank.id] === "chapter" ? "chapter" : "topic";
+  }
+
+  function getQuestionGroup(q, mode) {
+    if (mode === "topic") {
+      return String(q.topic || "").trim() || q.chapter || "未分类";
+    }
+    return q.chapter || "综合章节";
+  }
+
+  function getOrderedGroups(bank, mode) {
+    const qs = (bank && bank.questions) || [];
+    const seen = [];
+    qs.forEach((q) => {
+      const g = getQuestionGroup(q, mode);
+      if (!seen.includes(g)) seen.push(g);
+    });
+    if (mode === "topic" && Array.isArray(bank.topicOrder) && bank.topicOrder.length) {
+      const ordered = bank.topicOrder.filter((t) => seen.includes(t));
+      seen.forEach((g) => { if (!ordered.includes(g)) ordered.push(g); });
+      return ordered;
+    }
+    return seen;
+  }
+
+  function setChapGroupMode(mode) {
+    if (!currentBank || !bankHasTopics(currentBank)) return;
+    const next = mode === "chapter" ? "chapter" : "topic";
+    prefs.chapGroupMode = Object.assign({}, prefs.chapGroupMode || {}, { [currentBank.id]: next });
+    Store.savePrefs(prefs);
+    const fChap = document.getElementById("fChap");
+    if (fChap) fChap.value = "all";
+    initFilters();
+    renderHubChapters();
+    syncHubFilterCount();
+    if (activeTabName === "wrong") renderWrong();
+  }
+
   function renderHubChapters() {
     const grid = document.getElementById("hubChapGrid");
     if (!grid || !currentBank) return;
     const qs = currentBank.questions || [];
-    const chaps = [...new Set(qs.map((q) => q.chapter))];
-    grid.innerHTML = chaps.map((c) => {
-      const list = qs.filter((q) => q.chapter === c);
+    const hasTopic = bankHasTopics(currentBank);
+    const mode = getChapGroupMode(currentBank);
+
+    const modeBar = document.getElementById("chapModeBar");
+    if (modeBar) {
+      if (hasTopic) {
+        const topicCnt = getOrderedGroups(currentBank, "topic").length;
+        const chapCnt = getOrderedGroups(currentBank, "chapter").length;
+        const topicLbl = currentBank.topicLabel || "教材章节";
+        const chapLbl = currentBank.chapterLabel || "年份套卷";
+        modeBar.style.display = "flex";
+        modeBar.innerHTML = `
+          <div class="chap-mode-seg" role="tablist">
+            <button type="button" class="chap-mode-btn ${mode === "topic" ? "active" : ""}" onclick="App.setChapGroupMode('topic')">📚 按${esc(topicLbl)} (${topicCnt})</button>
+            <button type="button" class="chap-mode-btn ${mode === "chapter" ? "active" : ""}" onclick="App.setChapGroupMode('chapter')">📅 按${esc(chapLbl)} (${chapCnt})</button>
+          </div>
+          <span class="chap-mode-hint">刷题进度与错题双向互通</span>`;
+      } else {
+        modeBar.style.display = "none";
+        modeBar.innerHTML = "";
+      }
+    }
+
+    const groups = getOrderedGroups(currentBank, mode);
+    grid.innerHTML = groups.map((c) => {
+      const list = qs.filter((q) => getQuestionGroup(q, mode) === c);
       const done = list.filter((q) => progress.answers[q.id]).length;
       const ok = list.filter((q) => progress.answers[q.id]?.correct).length;
       const pct = list.length ? Math.round((done / list.length) * 100) : 0;
@@ -1537,7 +1724,7 @@
           <span class="chap-card-name">${esc(c)}</span>
           <div class="chap-card-right">
             <span class="chap-card-cnt">${done}/${list.length} 题（对 ${ok}）</span>
-            <button type="button" class="chap-rename-btn" onclick="event.stopPropagation();App.openChapterActionsSheet('${safeC}')" title="章节重做 / 重命名" aria-label="章节操作">⋯</button>
+            <button type="button" class="chap-rename-btn" onclick="event.stopPropagation();App.openChapterActionsSheet('${safeC}')" title="章节重做 / 操作" aria-label="章节操作">⋯</button>
           </div>
         </div>
         <div class="chap-card-bar"><div style="width:${pct}%"></div></div>
@@ -1547,7 +1734,8 @@
 
   function openChapterActionsSheet(chapName) {
     if (!currentBank || !progress) return;
-    const list = (currentBank.questions || []).filter((q) => q.chapter === chapName);
+    const mode = getChapGroupMode(currentBank);
+    const list = (currentBank.questions || []).filter((q) => getQuestionGroup(q, mode) === chapName);
     const done = list.filter((q) => progress.answers[q.id]).length;
     const ok = list.filter((q) => progress.answers[q.id]?.correct).length;
     const wrongInChap = list.filter((q) => progress.wrongSet[q.id]).length;
@@ -1561,6 +1749,11 @@
       subEl.textContent = `共 ${list.length} 题 · 已刷 ${done} 题（对 ${ok}）${wrongInChap ? ` · 错题 ${wrongInChap}` : ""}`;
     }
     if (bodyEl) {
+      const renameBtnHtml = mode === "chapter"
+        ? `<button class="action-sheet-btn" onclick="App.closeSheet('sheetChapActions');App.renameChapter('${safeC}')">
+            <span>✏️ 重命名 / 合并章节</span><span>›</span>
+          </button>`
+        : "";
       bodyEl.innerHTML = `<div class="action-sheet-list">
         <button class="action-sheet-btn" onclick="App.closeSheet('sheetChapActions');App.openChapterPure('${safeC}')">
           <span>▶ 进入本章刷题</span><span>›</span>
@@ -1569,9 +1762,7 @@
           <span>↺ 重做本章 <small style="color:var(--muted);font-weight:600">${done ? `(清空已刷 ${done} 题，保留错题与收藏)` : "(本章尚未作答，直接开刷)"}</small></span>
           <span style="color:var(--primary)">↺</span>
         </button>
-        <button class="action-sheet-btn" onclick="App.closeSheet('sheetChapActions');App.renameChapter('${safeC}')">
-          <span>✏️ 重命名 / 合并章节</span><span>›</span>
-        </button>
+        ${renameBtnHtml}
       </div>`;
     }
     document.getElementById("sheetChapActions")?.classList.add("open");
@@ -1579,7 +1770,8 @@
 
   async function redoChapter(chapName, opts) {
     if (!currentBank || !progress) return;
-    const list = (currentBank.questions || []).filter((q) => q.chapter === chapName);
+    const mode = getChapGroupMode(currentBank);
+    const list = (currentBank.questions || []).filter((q) => getQuestionGroup(q, mode) === chapName);
     if (!list.length) return;
     const answeredIds = list.filter((q) => progress.answers[q.id]).map((q) => q.id);
 
@@ -2026,9 +2218,11 @@
 
     const fChap = document.getElementById("fChap");
     const prevChap = fChap.value;
-    fChap.innerHTML = `<option value="all">📚 全部章节</option>`;
-    [...new Set(qs.map((q) => q.chapter))].forEach((c) => {
-      const cnt = qs.filter((q) => q.chapter === c).length;
+    const grpMode = getChapGroupMode(currentBank);
+    const grpAllLabel = grpMode === "topic" ? `📚 全部${currentBank.topicLabel || "教材章节"}` : "📚 全部章节";
+    fChap.innerHTML = `<option value="all">${esc(grpAllLabel)}</option>`;
+    getOrderedGroups(currentBank, grpMode).forEach((c) => {
+      const cnt = qs.filter((q) => getQuestionGroup(q, grpMode) === c).length;
       const opt = document.createElement("option");
       opt.value = c;
       opt.textContent = `${c} (${cnt}题)`;
@@ -2078,9 +2272,10 @@
     const t = document.getElementById("fType").value;
     const st = document.getElementById("fState").value;
 
+    const grpMode = getChapGroupMode(currentBank);
     let list = qs.filter((q) => {
       if (d !== "all" && String(q.day) !== d) return false;
-      if (c !== "all" && q.chapter !== c) return false;
+      if (c !== "all" && getQuestionGroup(q, grpMode) !== c) return false;
       if (t === "single_all" && !["single", "case", "b1"].includes(q.type)) return false;
       if (t !== "all" && t !== "single_all" && q.type !== t) return false;
       if (dedupMode && q.dup) return false;
@@ -2464,7 +2659,7 @@
     host.innerHTML = `<div class="pure-q-wrap ${revealed ? "has-exp" : ""}">
       <div class="pure-q-main">
         <div class="pure-q-meta">
-          <span>${esc(typeTxt)} · ${esc(q.chapter)}</span>
+          <span>${esc(typeTxt)} · ${esc(q.chapter)}${q.topic && q.topic !== q.chapter ? " · " + esc(q.topic) : ""}</span>
           ${prevChoiceTag || (metaRight ? `<span style="color:var(--accent)">${esc(metaRight)}</span>` : "")}
         </div>
         ${sharedHtml}
@@ -3769,9 +3964,10 @@
       }
     }
 
-    const chaps = [...new Set(qs.map((q) => q.chapter))];
+    const grpMode = getChapGroupMode(currentBank);
+    const chaps = getOrderedGroups(currentBank, grpMode);
     document.getElementById("chapStats").innerHTML = chaps.map((c) => {
-      const list = qs.filter((q) => q.chapter === c);
+      const list = qs.filter((q) => getQuestionGroup(q, grpMode) === c);
       const o = list.filter((q) => progress.answers[q.id]?.correct).length;
       const p = list.length ? Math.round((o / list.length) * 100) : 0;
       return `<div class="chap-row">
@@ -4779,6 +4975,9 @@ D. 芽孢
       desc: pendingParse.meta?.desc || `共 ${questions.length} 题，支持单选/多选/判断/填空/简答，导入即刷。`,
       targetDays: plan.length || targetDays,
       aiEnhanced: questions.some((q) => q.cue || q.tip),
+      chapterLabel: pendingParse.meta?.chapterLabel || "",
+      topicLabel: pendingParse.meta?.topicLabel || "",
+      topicOrder: pendingParse.meta?.topicOrder || [],
       questions,
       flashcards: pendingParse.flashcards || [],
       plan
@@ -5166,9 +5365,9 @@ D. 芽孢
     checkAppUpdate, applyOtaUpdateNow, openApkDownloadUrl,
     homeQuickStart, openExamDateSheet, setQuickExamDays, saveExamDate, clearExamDate,
     openBankPickerSheet, selectActiveBank, openBankActionsSheet, openCurrentBankActions, renameBankById, cleanImportedTitle,
-    openBankManageQs, openBankAppendImport, openPublicBanksSheet, claimPublicBankUI, claimAllPublicBanksUI,
+    openBankManageQs, openBankAppendImport, openPublicBanksSheet, setPublicBankCat, setPublicBankSub, claimPublicBankUI, claimPublicCategoryUI, claimAllPublicBanksUI,
     openBank, openBankPure, openBankAndEnhance,
-    switchHubTab, switchTab, syncHubFilterCount, openChapterPure, openChapterActionsSheet, renameChapter, redoChapter, redoWrongBook, redoCurrentGroup,
+    switchHubTab, switchTab, syncHubFilterCount, setChapGroupMode, openChapterPure, openChapterActionsSheet, renameChapter, redoChapter, redoWrongBook, redoCurrentGroup,
     enterPureQuiz, exitPureQuiz, openQuizSheet, closeQuizSheet,
     toggleCurrentStar, editCurrentQuestion, copyCurrentAskAI, redoCurrentQuestion,
     deleteBankById, exportBankById,

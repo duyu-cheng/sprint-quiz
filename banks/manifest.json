@@ -1,41 +1,90 @@
 {
-  "version": "2026.12.28-v1",
+  "version": "2026.12.31-v2",
+  "categories": ["大学期末", "河北专升本"],
   "banks": [
+    {
+      "id": "official_hebei_phys_15_26",
+      "name": "河北专升本 · 生理学真题 (15-26)",
+      "icon": "🫀",
+      "file": "banks/hebei_phys_15_26.json",
+      "category": "河北专升本",
+      "subGroup": "专业课",
+      "subject": "生理学",
+      "tags": ["12年真题", "年份/教材双视图"],
+      "desc": "856道官方真题 · 含12章教材归类与AI题眼秒选",
+      "count": 856,
+      "flashcards": 94,
+      "order": 1
+    },
+    {
+      "id": "official_hebei_anat_15_26",
+      "name": "河北专升本 · 人体解剖学真题 (15-26)",
+      "icon": "🦴",
+      "file": "banks/hebei_anat_15_26.json",
+      "category": "河北专升本",
+      "subGroup": "专业课",
+      "subject": "人体解剖学",
+      "tags": ["12年真题", "年份/教材双视图"],
+      "desc": "718道官方真题 · 含10章教材归类与AI题眼秒选",
+      "count": 718,
+      "flashcards": 95,
+      "order": 2
+    },
     {
       "id": "official_diagnostics",
       "name": "诊断学期末冲刺",
       "icon": "🩺",
       "file": "banks/diagnostics.json",
+      "category": "大学期末",
+      "subGroup": "医学期末",
+      "subject": "诊断学",
+      "tags": ["期末精编"],
+      "desc": "常见症状与体格检查高频题 · 含AI题眼闪卡",
       "count": 341,
       "flashcards": 55,
-      "order": 1
+      "order": 3
     },
     {
       "id": "official_preventive",
       "name": "预防医学期末冲刺",
       "icon": "🛡️",
       "file": "banks/preventive.json",
+      "category": "大学期末",
+      "subGroup": "医学期末",
+      "subject": "预防医学",
+      "tags": ["期末精编"],
+      "desc": "流行病学与卫生统计高频题库",
       "count": 1159,
       "flashcards": 38,
-      "order": 2
+      "order": 4
     },
     {
       "id": "official_history",
       "name": "中国近现代史纲要",
       "icon": "📜",
       "file": "banks/history.json",
+      "category": "大学期末",
+      "subGroup": "通识公共课",
+      "subject": "近代史",
+      "tags": ["公共必修"],
+      "desc": "大学期末思政高频单选/多选/判断全集",
       "count": 1103,
       "flashcards": 18,
-      "order": 3
+      "order": 5
     },
     {
       "id": "official_chemistry",
       "name": "无机及分析化学",
       "icon": "🧪",
       "file": "banks/chemistry.json",
+      "category": "大学期末",
+      "subGroup": "理工医药",
+      "subject": "无机化学",
+      "tags": ["期末精编"],
+      "desc": "热化学/酸碱平衡/滴定分析精选习题",
       "count": 323,
       "flashcards": 18,
-      "order": 4
+      "order": 6
     }
   ]
 }

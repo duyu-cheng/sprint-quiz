@@ -583,11 +583,12 @@
       return { version: "local", banks: [] };
     }
     try {
-      const resp = await fetch("banks/manifest.json");
+      const resp = await fetch("banks/manifest.json", { cache: "no-cache" });
       if (!resp.ok) return getCachedPublicCatalog();
       const manifest = await resp.json();
       const data = {
         version: manifest.version || "",
+        categories: Array.isArray(manifest.categories) ? manifest.categories : [],
         banks: Array.isArray(manifest.banks) ? manifest.banks : []
       };
       try { localStorage.setItem(PUBLIC_CATALOG_KEY, JSON.stringify(data)); } catch (e) {}
@@ -604,8 +605,22 @@
     const catalog = await fetchPublicCatalog();
     const item = catalog.banks.find((x) => x.id === bankId);
     if (!item) throw new Error("未在公共题库目录中找到该科目");
-    const r = await fetch(item.file);
-    if (!r.ok) throw new Error("拉取题库文件失败（HTTP " + r.status + "）");
+    const rel = String(item.file || "").replace(/^\/+/, "");
+    const urls = [rel];
+    if (!/^https?:\/\//i.test(rel)) {
+      urls.push("https://api.nuandeng.top/ota/" + rel);
+      urls.push("https://duyu-cheng.github.io/sprint-quiz/" + rel);
+    }
+    let r = null;
+    let lastStatus = 0;
+    for (const u of urls) {
+      try {
+        const resp = await fetch(u, { cache: "no-cache" });
+        if (resp && resp.ok) { r = resp; break; }
+        if (resp) lastStatus = resp.status;
+      } catch (e) {}
+    }
+    if (!r) throw new Error("拉取题库文件失败（HTTP " + (lastStatus || "网络异常") + "）");
     const bankData = await r.json();
     bankData.isOfficial = true;
     bankData.officialOrder = item.order || 99;

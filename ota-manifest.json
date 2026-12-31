@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.19",
-  "webVersionCode": 59,
+  "webVersion": "4.20",
+  "webVersionCode": 60,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "修复手机端触碰错因条误触发左滑切下一题：错因胶囊改为自动折行全展示无需左右滑动，并屏蔽错因区切题手势冒泡；顺手优化解析底栏按钮紧凑排布。",
+  "changelog": "① 万能导题引擎升级：全面兼容学习通/超星导出 Word/PDF 的标号换行与裸字母选项，自动分章与清洗知识点噪音；② 公共题库升级 2 层大类分区（大学期末 / 河北专升本），上架河北专升本 12 年生理学(856题) & 人体解剖学(718题)官方真题库；③ 科目大厅新增「按教材章节 ↔ 按年份套卷」双视图一键切换，进度与错题双向互通。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "98fefc512c02ec785a11810b63a5470d823f1252f8715ec1fe51573c1ad8f1d4",
-      "size": 58924
+      "sha256": "a8b17ca49346c45278240fc23bd0799bce79049f1f03454494455ffbde74b957",
+      "size": 59002
     },
     {
       "path": "manifest.webmanifest",
@@ -19,18 +19,18 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "dcc1d5de68ee2e80620a455d07bd1f20582b178f3e54af81e4600825eb4ea160",
-      "size": 94032
+      "sha256": "fed37ed354a4d6d76e07063ce600a9f376a533854e58df2a411741e1f2a69d50",
+      "size": 96333
     },
     {
       "path": "js/store.js",
-      "sha256": "c8a1748d9a095e67f6f9ca484b2d9983871e6b69dd9b732efca1fd521d977cdd",
-      "size": 33313
+      "sha256": "656916a10545ef08f0c8af8263ce9b3d12924729187052bb33bcf95e493a9f81",
+      "size": 33916
     },
     {
       "path": "js/parser.js",
-      "sha256": "27ed58441bb6ffca73b3302e77103167424b0ef81f9f86f88cf2db1f7dc29e32",
-      "size": 51182
+      "sha256": "c5047caaa9ff74456da2d1a4cb3fbea2287d471aa820c7d749acc35dafb0c4ad",
+      "size": 56522
     },
     {
       "path": "js/ai.js",
@@ -49,13 +49,13 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "bed7be6de02d4cb3d3a9305d01b584054c983ab51909a638b2c545418b9e0be9",
-      "size": 227121
+      "sha256": "75680b6d2bbf0421a262a59542b1d5802deae3800e5761b81397d59af7621a42",
+      "size": 236153
     },
     {
       "path": "banks/manifest.json",
-      "sha256": "0a6da1c9963fd7fcfd99ab952ae294f63f3f04c8944b42e3c4594a24ef7d49e4",
-      "size": 930
+      "sha256": "947a494c16260fa5da396c9a0db3b463dec02a8808086b5a7ddf309adefeecd5",
+      "size": 2788
     },
     {
       "path": "icons/icon-192.png",
