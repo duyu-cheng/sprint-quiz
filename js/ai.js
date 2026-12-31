@@ -540,33 +540,60 @@
     }, options);
 
     const effCfg = opts.batchModel ? Object.assign({}, cfg, { model: opts.batchModel }) : cfg;
+    const suggestedFast = !opts.batchModel ? getSuggestedFastModel(effCfg) : "";
+    const fastCfg = suggestedFast ? Object.assign({}, effCfg, { model: suggestedFast }) : effCfg;
     const batchSize = Math.max(5, Math.min(20, Number(cfg.batchSize) || 12));
-    const resultSummary = { updatedQs: 0, failedQs: 0, cardsCount: 0, planDays: 0 };
+    const resultSummary = { updatedQs: 0, failedQs: 0, cardsCount: 0, planDays: 0, fastErrors: [] };
 
     const chapCounts = {};
     bank.questions.forEach((q) => {
       chapCounts[q.chapter] = (chapCounts[q.chapter] || 0) + 1;
     });
     const sampleCues = bank.questions
-      .slice(0, 90)
-      .map((q) => `[${q.chapter}] ${q.cue || q.stem.slice(0, 42)} => ${q.tip || q.ans}`)
+      .slice(0, 75)
+      .map((q) => `[${q.chapter}] ${q.cue || q.stem.slice(0, 38)} => ${q.tip || q.ans}`)
       .join("\n");
 
-    // Step 1（前 8 秒极速产出）：并行先出「闪卡 + 冲刺路线」，确保绝不白等！
+    // Step 1（前 5~10 秒极速产出）：并行先出「闪卡 + 冲刺路线」，带实时心跳、子步推进与明确报错防卡死！
     const fastTasks = [];
+    const fastTotal = (opts.generateCards ? 1 : 0) + (opts.generatePlan ? 1 : 0);
+    let fastDone = 0;
+    let cardsFinished = false;
+    let planFinished = false;
+    const fastStartTs = Date.now();
+    const emitFastProgress = (customMsg) => {
+      if (!onProgress || !fastTotal) return;
+      const elapsed = Math.max(1, Math.round((Date.now() - fastStartTs) / 1000));
+      const pct = fastDone === 0 ? 8 : (fastDone < fastTotal ? 12 : 14);
+      let msg = customMsg;
+      if (!msg) {
+        if (fastDone === 0) {
+          msg = `⚡ 正在生成高频闪卡与冲刺路线（${fastCfg.model}，已耗时 ${elapsed}s）...`;
+        } else if (cardsFinished && !planFinished) {
+          msg = `✅ 闪卡已生成，正在收尾冲刺路线（已耗时 ${elapsed}s）...`;
+        } else if (planFinished && !cardsFinished) {
+          msg = `✅ 冲刺路线已生成，正在收尾闪卡（已耗时 ${elapsed}s）...`;
+        } else {
+          msg = `✅ 闪卡与冲刺路线已就绪（耗时 ${elapsed}s），准备继续...`;
+        }
+      }
+      onProgress({ stage: "fast", current: fastDone, total: fastTotal, pct, message: msg });
+    };
+
     if (opts.generateCards) {
+      const targetCardCnt = Math.max(8, Math.min(25, Number(opts.cardCount) || 20));
       fastTasks.push((async () => {
-        const cardPrompt = `你是高校期末考前速记专家。请基于《${bank.name}》题库的高频考点，提炼 ${opts.cardCount} 张最高性价比的「题眼/公式/易混对比闪卡」。
+        const cardPrompt = `你是高校期末考前速记专家。请基于《${bank.name}》题库高频考点，提炼 ${targetCardCnt} 张极简「题眼/秒选闪卡」。
 严格返回 JSON 数组，每张卡格式：
-{"cat":"模块名(3~8字)","front":"正面：简短设问/对比题干/核心术语","back":"背面：分点速记结论/口诀/易错防坑提示（可用 \\n 换行）"}
-只输出 JSON 数组。`;
+{"cat":"模块名(3~6字)","front":"正面：核心题眼或简短设问(≤24字)","back":"背面：秒选结论或易错防坑口诀(≤48字)"}
+只输出合法 JSON 数组，不要多余解释。`;
         const cardContent = await chatCompletion(
-          effCfg,
+          fastCfg,
           [
             { role: "system", content: cardPrompt },
-            { role: "user", content: `章节题量分布：${JSON.stringify(chapCounts)}\n代表性考点抽样：\n${sampleCues.slice(0, 5500)}` }
+            { role: "user", content: `章节题量：${JSON.stringify(chapCounts)}\n考点抽样：\n${sampleCues.slice(0, 3200)}` }
           ],
-          { temperature: 0.35, signal }
+          { temperature: 0.3, maxTokens: 2000, timeoutMs: 28000, retries: 1, signal }
         );
         const cards = safeParseJSON(cardContent);
         if (Array.isArray(cards) && cards.length) {
@@ -581,7 +608,12 @@
         }
       })().catch((e) => {
         if (signal && signal.aborted) throw e;
-        console.warn("Flashcards generation skipped:", e);
+        console.warn("Flashcards generation failed:", e);
+        resultSummary.fastErrors.push("闪卡：" + (e.message || "请求超时"));
+      }).finally(() => {
+        cardsFinished = true;
+        fastDone++;
+        emitFastProgress();
       }));
     }
 
@@ -590,24 +622,19 @@
         const days = Math.max(2, Math.min(14, Number(opts.targetDays) || 7));
         const studyDays = days >= 3 ? days - 1 : days;
         const chapNames = Object.keys(chapCounts);
-        const planPrompt = `你是期末冲刺复习规划师。请为《${bank.name}》（共 ${bank.questions.length} 题）设计一份 ${days} 天冲刺路线。
+        const planPrompt = `你是期末冲刺复习规划师。请为《${bank.name}》（共 ${bank.questions.length} 题）设计 ${days} 天冲刺路线。
 规则：
-1. 前 ${studyDays} 天按「提分性价比从高到低、知识由浅入深」把所有章节分配完（每个章节必须且只能归入 1..${studyDays} 中的某一天）。
+1. 前 ${studyDays} 天按提分性价比把全部章节分配完（每章归入 1..${studyDays} 某一天）。
 2. 若总天数 >= 3，第 ${days} 天固定为「全库错题清零 & 随机模考」。
-严格输出如下 JSON 对象（不要多余文字）：
-{
-  "chapterDayMap": {"章节名": 1},
-  "plan": [
-    {"day": 1, "title": "今日主题(≤14字)", "focus": "核心目标(≤30字)", "tips": ["实操建议1", "实操建议2"]}
-  ]
-}`;
+严格输出 JSON 对象（不要多余文字）：
+{"chapterDayMap":{"章节名":1},"plan":[{"day":1,"title":"主题(≤12字)","focus":"核心目标(≤24字)","tips":["实操建议1"]}]}`;
         const planContent = await chatCompletion(
-          effCfg,
+          fastCfg,
           [
             { role: "system", content: planPrompt },
-            { role: "user", content: `全部章节及题量：${JSON.stringify(chapCounts)}\n章节列表：${JSON.stringify(chapNames)}` }
+            { role: "user", content: `章节题量：${JSON.stringify(chapCounts)}\n章节列表：${JSON.stringify(chapNames)}` }
           ],
-          { temperature: 0.3, signal }
+          { temperature: 0.25, maxTokens: 1100, timeoutMs: 25000, retries: 1, signal }
         );
         const planObj = safeParseJSON(planContent);
         if (planObj && Array.isArray(planObj.plan) && planObj.plan.length) {
@@ -628,22 +655,32 @@
         }
       })().catch((e) => {
         if (signal && signal.aborted) throw e;
-        console.warn("Plan generation skipped:", e);
+        console.warn("Plan generation failed:", e);
+        resultSummary.fastErrors.push("冲刺路线：" + (e.message || "请求超时"));
+      }).finally(() => {
+        planFinished = true;
+        fastDone++;
+        emitFastProgress();
       }));
     }
 
     if (fastTasks.length) {
-      if (onProgress) {
-        onProgress({
-          stage: "fast",
-          current: 1,
-          total: 1,
-          pct: 8,
-          message: `⚡ 正在并行生成高频闪卡与冲刺路线（模型 ${effCfg.model}，约 8 秒）...`
-        });
+      emitFastProgress();
+      const hb = setInterval(() => {
+        if (signal && signal.aborted) return;
+        if (fastDone < fastTotal) emitFastProgress();
+      }, 1000);
+      try {
+        await Promise.all(fastTasks);
+      } finally {
+        clearInterval(hb);
       }
-      await Promise.all(fastTasks);
       if (onCheckpoint) await onCheckpoint(bank);
+      if (!opts.enrichQuestions && resultSummary.fastErrors.length >= fastTotal) {
+        throw new Error(
+          `AI 请求未成功（${resultSummary.fastErrors[0]}）。题库本体已安全导入，可先直接刷题或检查网络/API Key 后重试。`
+        );
+      }
     }
 
     // Step 2：4 路并发批量加工题眼与秒选（带自动对半拆批抢救 + 永不中断容错）
@@ -685,7 +722,7 @@
               { role: "system", content: sysPrompt },
               { role: "user", content: `科目：《${bank.name}》\n待加工题目 JSON：\n${JSON.stringify(compactInput)}` }
             ],
-            { temperature: 0.25, signal, retries: 2 }
+            { temperature: 0.25, signal, timeoutMs: 32000, retries: 1 }
           );
           const enriched = safeParseJSON(content);
           const list = Array.isArray(enriched) ? enriched : (enriched.questions || []);
@@ -716,6 +753,7 @@
           bank.aiEnhanced = true;
         } catch (err) {
           if (signal && signal.aborted) throw err;
+          if (/HTTP\s*(401|402|403|404)\b/.test(String(err && err.message))) throw err;
           // 自动对半拆分抢救（解决长批 JSON 截断或偶发解析失败）
           if (allowSplit && slice.length >= 6) {
             const mid = Math.ceil(slice.length / 2);
@@ -733,7 +771,9 @@
       let nextIdx = 0;
       let doneBatches = 0;
       let saveChain = Promise.resolve();
-      const workers = Math.max(1, Math.min(opts.concurrency || 4, totalBatches));
+      const isIOS = typeof navigator !== "undefined" && /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+      const maxConc = isIOS ? Math.min(3, opts.concurrency || 4) : (opts.concurrency || 4);
+      const workers = Math.max(1, Math.min(maxConc, totalBatches));
 
       if (totalBatches > 0 && onProgress) {
         onProgress({

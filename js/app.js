@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.16";
-  const APP_WEB_VERSION_CODE = 56;
+  const APP_WEB_VERSION = "4.17";
+  const APP_WEB_VERSION_CODE = 57;
   const DEFAULT_APK_URL = "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
@@ -4546,6 +4546,16 @@ D. 芽孢
     document.getElementById("aiProgressBar").style.width = "6%";
     document.getElementById("aiProgressPct").textContent = "6%";
 
+    const onVisResume = () => {
+      if (document.visibilityState === "visible" && aiAbortController) {
+        const txt = document.getElementById("aiProgressText");
+        if (txt && !txt.textContent.includes("切回前台")) {
+          txt.textContent += "（切回前台继续等待中，题库已保存，可随时点停止）";
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", onVisResume);
+
     try {
       const { summary } = await AI.enhanceBankWithAI(
         currentBank,
@@ -4568,20 +4578,25 @@ D. 芽孢
       initFilters();
       updateBankToolbar();
       applyFilter();
+      const fastWarn = (summary.fastErrors && summary.fastErrors.length)
+        ? `（部分项未生成：${summary.fastErrors[0]}）`
+        : "";
       if (fastOnly) {
-        toast(`⚡ 极速建站完成！已生成 ${summary.cardsCount} 张闪卡 + ${summary.planDays} 天路线，马上开刷！`, 3400);
-      } else if (summary.failedQs > 0) {
-        toast(`✅ 已补全 ${summary.updatedQs} 题（${summary.failedQs} 题异常已跳过，可随时点重新加工补齐）`, 3800);
+        toast(`⚡ 极速建站完成！已生成 ${summary.cardsCount} 张闪卡 + ${summary.planDays} 天路线${fastWarn}`, 3800);
+        if (!fastWarn) setTimeout(() => closeModal("modalAI"), 650);
+      } else if (summary.failedQs > 0 || fastWarn) {
+        toast(`✅ 已补全 ${summary.updatedQs} 题${summary.failedQs ? `（${summary.failedQs} 题异常已跳过）` : ""}${fastWarn}`, 4200);
       } else {
         toast(`🎉 满血加工完成！已补全 ${summary.updatedQs} 题 + 闪卡与冲刺路线！`, 3400);
       }
     } catch (e) {
-      toast("⚠️ " + e.message, 3800);
+      toast("⚠️ " + e.message, 4200);
       rebuildTipFreqMap();
       initFilters();
       updateBankToolbar();
       applyFilter();
     } finally {
+      document.removeEventListener("visibilitychange", onVisResume);
       aiAbortController = null;
       const gridEl = document.getElementById("aiModeGrid");
       if (gridEl) gridEl.style.display = "";

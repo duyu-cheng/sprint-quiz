@@ -1,15 +1,15 @@
 {
-  "webVersion": "4.16",
-  "webVersionCode": 56,
+  "webVersion": "4.17",
+  "webVersionCode": 57,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "优化手机端首页一屏等比紧致排版（方案 A）：保留全部元素与小字说明，调整卡片留白与今日数据同行布局，常见手机一屏完整呈现无遮挡、无需上下滑动。",
+  "changelog": "1. 根治苹果/全端 AI 加工卡在 8%：闪卡与路线自动优先快模型、精简超时防干等、每秒心跳计时与进度推进、明文报错不再静默吞错；\n2. 苹果端丝滑度专项优化：移除滚动毛玻璃掉帧源并全局消除点按延迟；\n3. 手机首页升级为全屏自适应铺满，保留大方舒展卡片比例，告别挤一坨与底部留白空洞。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "a8a32b12de983563f7300eb6249b115b605aa8d47f4e41026c363844befeb136",
+      "sha256": "14a8d9e2b25a91944f9ce766fcc81c63ce540e7923c419bbcfc51952b659c37b",
       "size": 56629
     },
     {
@@ -19,8 +19,8 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "ac41ce77ff70596e51011f383da94c16ab8bac0913f7b084e845ccc9ac1666c8",
-      "size": 88232
+      "sha256": "b019d9fb6decdebbafb9581664da2c7ce4254268f6f5d16ccc9d10728202aca5",
+      "size": 88625
     },
     {
       "path": "js/store.js",
@@ -34,8 +34,8 @@
     },
     {
       "path": "js/ai.js",
-      "sha256": "bfd7929aaaf39d9368835314b3dc377ed602622a11e6746898aae8d4b24b0fb4",
-      "size": 49171
+      "sha256": "4e6b6bb6df9b59b5ab5c64fa33f20afac9576070c5dc983d087556f083442e74",
+      "size": 51506
     },
     {
       "path": "js/exporter.js",
@@ -49,8 +49,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "4c5be80271afffe8f0ecebce3dc92c5efc6e5c951a39a1eaffc282c0bc083f56",
-      "size": 211134
+      "sha256": "becb0769d1c32c6013989c5b7f7786c55d302cf6859b2fdce9924b7c9ff8d4e8",
+      "size": 211862
     },
     {
       "path": "banks/manifest.json",
