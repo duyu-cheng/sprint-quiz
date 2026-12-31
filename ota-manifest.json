@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.13",
-  "webVersionCode": 53,
+  "webVersion": "4.14",
+  "webVersionCode": 54,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 修复保存 AI 精讲笔记/收进闪卡/云同步后跳回第 1 题的问题，刷题进度稳如泰山。\n2. 刷题页顶栏题号升级为「1/N ▾」直达题卡胶囊，打开带状态筛选且点完题号自动关闭收起。\n3. 新增解析栏「⚡ 存为闪卡」极简一键生成题眼/秒选闪卡，与 AI 精讲完整闪卡清晰分工。\n4. 单题 AI 补精讲全面提速（精简冗余输出 + 自动关千问思考链 + 新增单题极速模型开关），生成完毕一次性清晰呈现零闪烁。",
+  "changelog": "1. 新增「每章重做」功能：科目大厅章节卡片右上角点「⋯」可一键重做本章或重命名/合并章节，保留错题本、收藏、AI 精讲与笔记，且同步清空多设备作答记录。\n2. 升级「错题本直接重做」模式：进入错题本默认直接可重新勾选（标注上次误选），答对自动移出错题本，刷完一键开启下一轮剩余错题重刷。\n3. 刷题页「⋯」抽屉新增「重做本章 / 重做全部错题」快捷入口，分享网址同步升级为官方域名 https://nuandeng.top/。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "f655d35e4c8ccbccb635431bca3d5ec4635b5e16c9b472f17e10d83110374ffe",
-      "size": 55526
+      "sha256": "ff3ff6cf245fb91427876e7ac2d007c2254d628895450cdbdd12e056f9551b26",
+      "size": 56629
     },
     {
       "path": "manifest.webmanifest",
@@ -19,8 +19,8 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "6fa4059132a006100593b016e9c3dff4d1474dc685fbdf84cedb70f43bbafab6",
-      "size": 85269
+      "sha256": "92c4bb7394a82c0a653b1c0d7bb992b941896ad4433508538a4b3b97098289fc",
+      "size": 85678
     },
     {
       "path": "js/store.js",
@@ -49,8 +49,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "17416b4f35ea6f2e252adb9f25fbbf4205bb76171a43f7bb076e7b72895fe53d",
-      "size": 201606
+      "sha256": "723b6a61cc8295f69eb0d3f314858bd86e46f14ec67125390cf4044d983b58e1",
+      "size": 211134
     },
     {
       "path": "banks/manifest.json",

@@ -5,21 +5,21 @@
  * - 大体积离线解析库 vendor/* 不在首屏预下载，按需导题时懒加载并永久缓存（首屏瘦身 80%+）
  * - 图标与题库数据采用 Cache-First（断网/电梯/地铁也能秒开刷题）
  */
-const CACHE_NAME = "nuan-deng-v4.13";
+const CACHE_NAME = "nuan-deng-v4.14";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./css/styles.css?v=4.13",
-  "./js/store.js?v=4.13",
-  "./js/parser.js?v=4.13",
-  "./js/ai.js?v=4.13",
-  "./js/exporter.js?v=4.13",
-  "./js/sync.js?v=4.13",
-  "./js/app.js?v=4.13",
-  "./icons/favicon.png?v=4.13",
-  "./icons/icon-192.png?v=4.13"
+  "./css/styles.css?v=4.14",
+  "./js/store.js?v=4.14",
+  "./js/parser.js?v=4.14",
+  "./js/ai.js?v=4.14",
+  "./js/exporter.js?v=4.14",
+  "./js/sync.js?v=4.14",
+  "./js/app.js?v=4.14",
+  "./icons/favicon.png?v=4.14",
+  "./icons/icon-192.png?v=4.14"
 ];
 
 self.addEventListener("install", (event) => {

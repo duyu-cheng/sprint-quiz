@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.13";
-  const APP_WEB_VERSION_CODE = 53;
+  const APP_WEB_VERSION = "4.14";
+  const APP_WEB_VERSION_CODE = 54;
   const DEFAULT_APK_URL = "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
@@ -40,6 +40,9 @@
   let dedupMode = false;
   let showJump = false;
   let jumpFilter = "all"; // all | todo | wrong | star
+  let wrongSessionMode = false;
+  let wrongSessionDone = {}; // { [qId]: true } 本轮错题重做中已重新作答的题
+  let wrongPrevChoice = {};  // { [qId]: "A" } 进入错题重做前上次的误选记录
   let multiDraft = new Set();
   let subReveal = false;
   let lastAiGrade = null; // { qId, result }
@@ -1464,6 +1467,9 @@
     shuffleMode = false;
     dedupMode = false;
     showJump = false;
+    wrongSessionMode = false;
+    wrongSessionDone = {};
+    wrongPrevChoice = {};
     multiDraft.clear();
     subReveal = false;
     lastAiGrade = null;
@@ -1528,12 +1534,154 @@
           <span class="chap-card-name">${esc(c)}</span>
           <div class="chap-card-right">
             <span class="chap-card-cnt">${done}/${list.length} 题（对 ${ok}）</span>
-            <button type="button" class="chap-rename-btn" onclick="event.stopPropagation();App.renameChapter('${safeC}')" title="重命名或合并章节" aria-label="重命名章节">✎</button>
+            <button type="button" class="chap-rename-btn" onclick="event.stopPropagation();App.openChapterActionsSheet('${safeC}')" title="章节重做 / 重命名" aria-label="章节操作">⋯</button>
           </div>
         </div>
         <div class="chap-card-bar"><div style="width:${pct}%"></div></div>
       </div>`;
     }).join("");
+  }
+
+  function openChapterActionsSheet(chapName) {
+    if (!currentBank || !progress) return;
+    const list = (currentBank.questions || []).filter((q) => q.chapter === chapName);
+    const done = list.filter((q) => progress.answers[q.id]).length;
+    const ok = list.filter((q) => progress.answers[q.id]?.correct).length;
+    const wrongInChap = list.filter((q) => progress.wrongSet[q.id]).length;
+    const safeC = chapName.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+
+    const titleEl = document.getElementById("chapActionsTitle");
+    const subEl = document.getElementById("chapActionsSub");
+    const bodyEl = document.getElementById("chapActionsBody");
+    if (titleEl) titleEl.textContent = chapName;
+    if (subEl) {
+      subEl.textContent = `共 ${list.length} 题 · 已刷 ${done} 题（对 ${ok}）${wrongInChap ? ` · 错题 ${wrongInChap}` : ""}`;
+    }
+    if (bodyEl) {
+      bodyEl.innerHTML = `<div class="action-sheet-list">
+        <button class="action-sheet-btn" onclick="App.closeSheet('sheetChapActions');App.openChapterPure('${safeC}')">
+          <span>▶ 进入本章刷题</span><span>›</span>
+        </button>
+        <button class="action-sheet-btn" onclick="App.closeSheet('sheetChapActions');App.redoChapter('${safeC}')">
+          <span>↺ 重做本章 <small style="color:var(--muted);font-weight:600">${done ? `(清空已刷 ${done} 题，保留错题与收藏)` : "(本章尚未作答，直接开刷)"}</small></span>
+          <span style="color:var(--primary)">↺</span>
+        </button>
+        <button class="action-sheet-btn" onclick="App.closeSheet('sheetChapActions');App.renameChapter('${safeC}')">
+          <span>✏️ 重命名 / 合并章节</span><span>›</span>
+        </button>
+      </div>`;
+    }
+    document.getElementById("sheetChapActions")?.classList.add("open");
+  }
+
+  async function redoChapter(chapName, opts) {
+    if (!currentBank || !progress) return;
+    const list = (currentBank.questions || []).filter((q) => q.chapter === chapName);
+    if (!list.length) return;
+    const answeredIds = list.filter((q) => progress.answers[q.id]).map((q) => q.id);
+
+    if (!answeredIds.length) {
+      if (!(opts && opts.stayInQuiz)) {
+        openChapterPure(chapName);
+      }
+      toast(`《${chapName}》还没有已刷记录，直接从第 1 题开刷！`);
+      return;
+    }
+
+    if (!(opts && opts.skipConfirm)) {
+      if (!confirm(`确定重做《${chapName}》吗？\n\n将清空本章已刷的 ${answeredIds.length} 题作答记录并从第 1 题开刷。\n（错题本、收藏夹、AI 精讲、笔记与闪卡全部保留，重做答对自动移出错题本）`)) {
+        return;
+      }
+    }
+
+    const now = Date.now();
+    progress.deletedAnswersTs = progress.deletedAnswersTs || {};
+    answeredIds.forEach((qid) => {
+      delete progress.answers[qid];
+      progress.deletedAnswersTs[qid] = now;
+    });
+    // 保留 progress.wrongSet / progress.stars / AI 精讲与笔记
+    await saveProg();
+    updateBankToolbar();
+
+    if (opts && opts.stayInQuiz) {
+      curIdx = 0;
+      multiDraft.clear();
+      subReveal = false;
+      lastAiGrade = null;
+      renderQuiz();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      openChapterPure(chapName);
+    }
+    toast(`↺ 已重置《${chapName}》${answeredIds.length} 题，开始二刷！`);
+  }
+
+  async function redoWrongBook(opts) {
+    if (!currentBank || !progress) return;
+    const wrongIds = Object.keys(progress.wrongSet || {}).filter((qid) =>
+      (currentBank.questions || []).some((q) => q.id === qid)
+    );
+    if (!wrongIds.length) {
+      toast("🎉 太棒了！当前科目错题本已经全部清零啦！");
+      return;
+    }
+
+    const now = Date.now();
+    progress.deletedAnswersTs = progress.deletedAnswersTs || {};
+    wrongIds.forEach((qid) => {
+      if (progress.answers[qid]) {
+        delete progress.answers[qid];
+        progress.deletedAnswersTs[qid] = now;
+      }
+    });
+    await saveProg();
+    updateBankToolbar();
+    if (activeTabName === "wrong") renderWrong();
+
+    enterPureQuiz({ state: "wrong" });
+    toast(`↺ 已重置 ${wrongIds.length} 道错题，答对自动移出错题本！`);
+  }
+
+  async function redoCurrentGroup() {
+    if (!currentBank || !progress || !filtered.length) return;
+    if (wrongSessionMode || document.getElementById("fState")?.value === "wrong") {
+      await redoWrongBook();
+      return;
+    }
+    const chapVal = document.getElementById("fChap")?.value || "all";
+    const dayVal = document.getElementById("fDay")?.value || "all";
+    const typeVal = document.getElementById("fType")?.value || "all";
+    const stVal = document.getElementById("fState")?.value || "all";
+    if (chapVal !== "all" && dayVal === "all" && typeVal === "all" && stVal === "all") {
+      await redoChapter(chapVal, { stayInQuiz: true });
+      return;
+    }
+    const answeredIds = filtered.filter((q) => progress.answers[q.id]).map((q) => q.id);
+    if (!answeredIds.length) {
+      curIdx = 0;
+      renderQuiz();
+      toast("当前这组题还没作答，已回到第 1 题！");
+      return;
+    }
+    if (!confirm(`确定重做当前筛选的 ${filtered.length} 题吗？\n\n将清空其中已刷的 ${answeredIds.length} 题作答记录（错题本、收藏夹、AI 精讲与笔记全部保留）。`)) {
+      return;
+    }
+    const now = Date.now();
+    progress.deletedAnswersTs = progress.deletedAnswersTs || {};
+    answeredIds.forEach((qid) => {
+      delete progress.answers[qid];
+      progress.deletedAnswersTs[qid] = now;
+    });
+    await saveProg();
+    updateBankToolbar();
+    curIdx = 0;
+    multiDraft.clear();
+    subReveal = false;
+    lastAiGrade = null;
+    renderQuiz();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    toast(`↺ 已重置当前 ${answeredIds.length} 题，开始重新刷！`);
   }
 
   async function renameChapter(oldName) {
@@ -1612,6 +1760,18 @@
       applyFilter();
     }
 
+    // 方案 B：进入错题本默认直接进入「现刷重做模式」，无需逐题解锁即可重新作答
+    const isWrongView = (document.getElementById("fState")?.value === "wrong");
+    wrongSessionMode = isWrongView;
+    wrongSessionDone = {};
+    wrongPrevChoice = {};
+    if (wrongSessionMode) {
+      filtered.forEach((q) => {
+        const prev = progress.answers[q.id];
+        if (prev && prev.choice) wrongPrevChoice[q.id] = String(prev.choice);
+      });
+    }
+
     // 如果是常规「继续刷题」且无特殊筛选，自动定位到第一道未做题（体验超顺滑！）
     if (!o.state && !o.keepIdx && !shuffleMode && document.getElementById("fState").value === "all") {
       const firstTodo = filtered.findIndex((q) => !progress.answers[q.id]);
@@ -1674,6 +1834,23 @@
     if (d) d.classList.toggle("active", dedupMode);
     if (fa) fa.classList.toggle("active", !!prefs.fastSingleAI);
     if (pf) pf.classList.toggle("active", !!prefs.autoPrefetch);
+
+    const redoGrp = document.getElementById("shRedoGroupBtn");
+    if (redoGrp) {
+      const chapVal = document.getElementById("fChap")?.value || "all";
+      const dayVal = document.getElementById("fDay")?.value || "all";
+      const typeVal = document.getElementById("fType")?.value || "all";
+      const stVal = document.getElementById("fState")?.value || "all";
+      if (wrongSessionMode || stVal === "wrong") {
+        const remWrong = Object.keys(progress?.wrongSet || {}).length;
+        redoGrp.textContent = `↺ 重做全部错题（剩余 ${remWrong} 题）`;
+      } else if (chapVal !== "all" && dayVal === "all" && typeVal === "all" && stVal === "all") {
+        const shortChap = chapVal.length > 14 ? chapVal.slice(0, 14) + "…" : chapVal;
+        redoGrp.textContent = `↺ 重做本章《${shortChap}》（保留错题与收藏）`;
+      } else {
+        redoGrp.textContent = `↺ 重做当前这 ${filtered.length} 题（保留错题与收藏）`;
+      }
+    }
   }
 
   function getEffectiveSingleModel(cfg) {
@@ -2047,7 +2224,9 @@
     }
 
     const q = filtered[curIdx];
-    const rec = progress.answers[q.id];
+    const rec = wrongSessionMode
+      ? (wrongSessionDone[q.id] ? progress.answers[q.id] : null)
+      : progress.answers[q.id];
     const revealed = reciteMode || !!rec || subReveal;
     const pct = Math.round(((curIdx + 1) / filtered.length) * 100);
     const starred = !!progress.stars[q.id];
@@ -2204,14 +2383,23 @@
 
     const typeTxt = q.typeLabel || Parser.TYPE_LABELS[q.type] || "题目";
     const metaRight = [reciteMode ? "背题模式" : "", q.warn ? "有争议提醒" : ""].filter(Boolean).join(" · ");
+    const prevChoiceTag = (wrongSessionMode && !revealed)
+      ? `<span class="wrong-prev-tag">错题重做${wrongPrevChoice[q.id] ? ` · 上次选 ${esc(wrongPrevChoice[q.id])}` : ""}</span>`
+      : "";
     const bankNameEl = document.getElementById("pureBankName");
     if (bankNameEl && currentBank) bankNameEl.textContent = currentBank.name || "";
+
+    const isLastQ = curIdx === filtered.length - 1;
+    const remWrongCnt = wrongSessionMode ? Object.keys(progress.wrongSet || {}).length : 0;
+    const nextBtnHtml = (isLastQ && wrongSessionMode && revealed && remWrongCnt > 0)
+      ? `<button class="pure-nav-btn primary" onclick="App.redoWrongBook()">↺ 再刷剩余 ${remWrongCnt} 道错题</button>`
+      : `<button class="pure-nav-btn primary" onclick="App.move(1)" ${isLastQ ? "disabled" : ""}>${isLastQ ? (wrongSessionMode && revealed && remWrongCnt === 0 ? "🎉 错题已清零" : "已到最后一题") : "下一题"}</button>`;
 
     host.innerHTML = `<div class="pure-q-wrap ${revealed ? "has-exp" : ""}">
       <div class="pure-q-main">
         <div class="pure-q-meta">
           <span>${esc(typeTxt)} · ${esc(q.chapter)}</span>
-          ${metaRight ? `<span style="color:var(--accent)">${esc(metaRight)}</span>` : ""}
+          ${prevChoiceTag || (metaRight ? `<span style="color:var(--accent)">${esc(metaRight)}</span>` : "")}
         </div>
         ${sharedHtml}
         <h2 class="pure-q-stem">${esc(q.stem)}</h2>
@@ -2219,7 +2407,7 @@
         ${bodyHtml}
         <div class="pure-nav">
           <button class="pure-nav-btn" onclick="App.move(-1)" ${curIdx === 0 ? "disabled" : ""}>上一题</button>
-          <button class="pure-nav-btn primary" onclick="App.move(1)" ${curIdx === filtered.length - 1 ? "disabled" : ""}>${curIdx === filtered.length - 1 ? "已到最后一题" : "下一题"}</button>
+          ${nextBtnHtml}
         </div>
       </div>
       ${revealed ? `<div class="pure-q-side">${expHtml}</div>` : ""}
@@ -2238,7 +2426,8 @@
 
   async function pickOpt(L) {
     const q = filtered[curIdx];
-    if (!q || reciteMode || progress.answers[q.id]) return;
+    const alreadyDone = wrongSessionMode ? !!wrongSessionDone[q?.id] : !!progress.answers[q?.id];
+    if (!q || reciteMode || alreadyDone) return;
     if (q.type === "multi") {
       if (multiDraft.has(L)) multiDraft.delete(L);
       else multiDraft.add(L);
@@ -2247,10 +2436,12 @@
     }
     const ok = q.ans ? (L === q.ans) : true;
     progress.answers[q.id] = { choice: L, correct: ok, ts: Date.now() };
+    if (wrongSessionMode) wrongSessionDone[q.id] = true;
     Store.bumpTodayCount();
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
+      if (wrongSessionMode) toast("✅ 答对了！已自动移出错题本", 1500);
     } else {
       progress.streak = 0;
       progress.wrongSet[q.id] = true;
@@ -2271,10 +2462,12 @@
     const target = Parser.normalizeChoiceAns(q.ans);
     const ok = target ? (choice === target) : true;
     progress.answers[q.id] = { choice, correct: ok, ts: Date.now() };
+    if (wrongSessionMode) wrongSessionDone[q.id] = true;
     Store.bumpTodayCount();
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
+      if (wrongSessionMode) toast("✅ 答对了！已自动移出错题本", 1500);
     } else {
       progress.streak = 0;
       progress.wrongSet[q.id] = true;
@@ -2303,11 +2496,12 @@
     }
     if (allMatch) {
       progress.answers[q.id] = { choice: inputs.join("；"), blankInputs: inputs, correct: true, ts: Date.now() };
+      if (wrongSessionMode) wrongSessionDone[q.id] = true;
       Store.bumpTodayCount();
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
       await saveProg();
-      toast("✅ 全部填对！");
+      toast(wrongSessionMode ? "✅ 全部填对！已移出错题本" : "✅ 全部填对！");
     } else {
       subReveal = true;
       toast("请对照标准答案确认（如意思一致可手动点「算我答对」）", 2600);
@@ -2331,10 +2525,12 @@
       correct: ok,
       ts: Date.now()
     };
+    if (wrongSessionMode) wrongSessionDone[q.id] = true;
     Store.bumpTodayCount();
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
+      if (wrongSessionMode) toast("✅ 已掌握，自动移出错题本！", 1500);
     } else {
       progress.streak = 0;
       progress.wrongSet[q.id] = true;
@@ -2922,6 +3118,7 @@
 
   async function redoOne(id) {
     delete progress.answers[id];
+    delete wrongSessionDone[id];
     progress.deletedAnswersTs = progress.deletedAnswersTs || {};
     progress.deletedAnswersTs[id] = Date.now();
     subReveal = false;
@@ -2990,7 +3187,9 @@
     let todoCnt = 0;
     let starCnt = 0;
     filtered.forEach((item) => {
-      const a = progress.answers[item.id];
+      const a = wrongSessionMode
+        ? (wrongSessionDone[item.id] ? progress.answers[item.id] : null)
+        : progress.answers[item.id];
       if (!a) todoCnt++;
       else if (a.correct) okCnt++;
       else errCnt++;
@@ -2998,7 +3197,9 @@
     });
 
     if (sub) {
-      sub.textContent = `共 ${filtered.length} 题 · 已对 ${okCnt} · 错题 ${errCnt} · 未做 ${todoCnt}`;
+      sub.textContent = wrongSessionMode
+        ? `本轮错题共 ${filtered.length} 题 · 已消灭 ${okCnt} · 仍错 ${errCnt} · 待重做 ${todoCnt}`
+        : `共 ${filtered.length} 题 · 已对 ${okCnt} · 错题 ${errCnt} · 未做 ${todoCnt}`;
     }
 
     document.querySelectorAll("#jumpFilterPills .pill-toggle").forEach((btn) => {
@@ -3012,7 +3213,9 @@
 
     const items = [];
     filtered.forEach((item, idx) => {
-      const a = progress.answers[item.id];
+      const a = wrongSessionMode
+        ? (wrongSessionDone[item.id] ? progress.answers[item.id] : null)
+        : progress.answers[item.id];
       const starred = !!progress.stars[item.id];
       if (jumpFilter === "todo" && a) return;
       if (jumpFilter === "wrong" && !(a && !a.correct)) return;
@@ -3563,9 +3766,9 @@
 
   function copySiteUrl() {
     const shareUrl = isOfflineApkHost()
-      ? "https://iridescent-sunflower-619188.netlify.app/"
+      ? "https://nuandeng.top/"
       : (window.location.origin + window.location.pathname);
-    copyText(shareUrl, "✅ 已复制网页版网址！可粘贴发给苹果/电脑同学使用");
+    copyText(shareUrl, "✅ 已复制官网网址 https://nuandeng.top/ ！发给苹果/电脑同学直接用");
   }
 
   function openImgLightbox(src) {
@@ -4544,7 +4747,8 @@ D. 芽孢
         if (map[k] && !e.ctrlKey && !e.metaKey && !e.altKey && !["blank", "short"].includes(q.type)) {
           pickOpt(map[k]);
         } else if (e.key === "Enter") {
-          if (q.type === "multi" && !progress.answers[q.id] && !reciteMode && multiDraft.size > 0) {
+          const alreadyDone = wrongSessionMode ? !!wrongSessionDone[q.id] : !!progress.answers[q.id];
+          if (q.type === "multi" && !alreadyDone && !reciteMode && multiDraft.size > 0) {
             submitMulti();
           } else {
             move(1);
@@ -4606,7 +4810,7 @@ D. 芽孢
     openBankPickerSheet, selectActiveBank, openBankActionsSheet, openCurrentBankActions, renameBankById, cleanImportedTitle,
     openBankManageQs, openBankAppendImport, openPublicBanksSheet, claimPublicBankUI, claimAllPublicBanksUI,
     openBank, openBankPure, openBankAndEnhance,
-    switchHubTab, switchTab, syncHubFilterCount, openChapterPure, renameChapter,
+    switchHubTab, switchTab, syncHubFilterCount, openChapterPure, openChapterActionsSheet, renameChapter, redoChapter, redoWrongBook, redoCurrentGroup,
     enterPureQuiz, exitPureQuiz, openQuizSheet, closeQuizSheet,
     toggleCurrentStar, editCurrentQuestion, copyCurrentAskAI, redoCurrentQuestion,
     deleteBankById, exportBankById,

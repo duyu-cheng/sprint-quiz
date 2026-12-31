@@ -2174,6 +2174,25 @@ body.in-pure-quiz .topbar {
   text-align: center;
 }
 .sheet-act-btn:hover { border-color: var(--primary); color: var(--primary); }
+.sheet-act-full {
+  width: 100%;
+  margin-top: 8px;
+  background: var(--primary-soft);
+  border-color: rgba(45, 106, 79, 0.28);
+  color: var(--primary);
+  font-weight: 700;
+}
+.wrong-prev-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: var(--accent-soft);
+  white-space: nowrap;
+}
 
 /* ========================================================
    v3.2 黄金组合：4 格秒懂 AI 精讲 + 变式自测 + 问 AI 老师抽屉
