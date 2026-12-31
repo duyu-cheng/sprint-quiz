@@ -9,6 +9,7 @@
   const STORE_PROGRESS = "progress";
   const PREF_KEY = "sqs_prefs_v1";
   const AI_CFG_KEY = "sqs_ai_cfg_v1";
+  const DEVICE_ID_KEY = "sqs_device_id_v1";
   const DELETED_OFFICIAL_KEY = "sqs_deleted_official_v1";
 
   let dbPromise = null;
@@ -216,24 +217,64 @@
     } catch (e) {}
   }
 
-  function getAIConfig() {
+  function getDeviceId() {
     try {
-      const c = JSON.parse(localStorage.getItem(AI_CFG_KEY) || "null");
-      if (c) return c;
-    } catch (e) {}
-    return {
+      let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (id && id.length >= 12) return id;
+      const bytes = new Uint8Array(10);
+      if (global.crypto && typeof global.crypto.getRandomValues === "function") {
+        global.crypto.getRandomValues(bytes);
+      } else {
+        for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+      }
+      id = "ndd_" + Array.from(bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem(DEVICE_ID_KEY, id);
+      return id;
+    } catch (e) {
+      return "ndd_fallback_" + Date.now().toString(36);
+    }
+  }
+
+  function getAIConfig() {
+    const defaults = {
+      mode: "redeem", // "redeem"（8位兑换码免配中转）| "byok"（自带 API Key）
+      redeemCode: "",
+      redeemMeta: null,
       preset: "deepseek",
       baseUrl: "https://api.deepseek.com/v1",
       model: "deepseek-chat",
       apiKey: "",
       batchSize: 12
     };
+    try {
+      const c = JSON.parse(localStorage.getItem(AI_CFG_KEY) || "null");
+      if (c && typeof c === "object") {
+        const merged = Object.assign({}, defaults, c);
+        if (!c.mode) {
+          // 兼容老用户：已配过自有 Key 或 ollama 则默认沿用 byok，未配过则默认展示兑换码页
+          merged.mode = (c.apiKey || c.preset === "ollama") ? "byok" : "redeem";
+        }
+        return merged;
+      }
+    } catch (e) {}
+    return defaults;
   }
 
   function saveAIConfig(cfg) {
     try {
       localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg));
     } catch (e) {}
+  }
+
+  function updateRedeemMeta(patch) {
+    const cfg = getAIConfig();
+    if (!patch) {
+      cfg.redeemMeta = null;
+    } else {
+      cfg.redeemMeta = Object.assign({}, cfg.redeemMeta || {}, patch, { updatedAt: Date.now() });
+    }
+    saveAIConfig(cfg);
+    return cfg;
   }
 
   async function listBanks() {
@@ -833,7 +874,8 @@
     let aiRestored = false;
     if (data.aiConfig && typeof data.aiConfig === "object") {
       const curAi = getAIConfig();
-      if (restoreMode === "replace" || !curAi.apiKey) {
+      const curHasAny = !!(curAi.apiKey || curAi.redeemCode);
+      if (restoreMode === "replace" || !curHasAny) {
         saveAIConfig(data.aiConfig);
         aiRestored = true;
       }
@@ -844,10 +886,12 @@
 
   global.AppStore = {
     genId,
+    getDeviceId,
     getPrefs,
     savePrefs,
     getAIConfig,
     saveAIConfig,
+    updateRedeemMeta,
     getTodayCount,
     bumpTodayCount,
     listBanks,

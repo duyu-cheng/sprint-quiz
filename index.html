@@ -10,9 +10,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="暖灯" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/png" href="icons/favicon.png?v=4.21" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=4.21" />
-  <link rel="stylesheet" href="css/styles.css?v=4.21" />
+  <link rel="icon" type="image/png" href="icons/favicon.png?v=4.22" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=4.22" />
+  <link rel="stylesheet" href="css/styles.css?v=4.22" />
 </head>
 <body>
 
@@ -55,7 +55,7 @@
               </button>
             </div>
             <div class="welcome-mascot" aria-hidden="true">
-              <img src="icons/icon-192.png?v=4.21" alt="暖灯" class="welcome-owl-img" />
+              <img src="icons/icon-192.png?v=4.22" alt="暖灯" class="welcome-owl-img" />
             </div>
           </section>
 
@@ -132,7 +132,7 @@
           <div class="me-group-lbl">AI 与刷题偏好</div>
           <section class="me-card">
             <button class="me-row" onclick="App.openAICfgModal()">
-              <span class="me-row-l"><strong>AI 接口配置</strong><small>千问 / DeepSeek / 自定义 Key（仅存本机）</small></span>
+              <span class="me-row-l"><strong>AI 能量码 / 接口配置</strong><small>输 8 位兑换码免配即用，或填自有千问 / DeepSeek Key</small></span>
               <span class="me-row-r"><span class="me-val" id="meAIStatus">未配置</span> ›</span>
             </button>
             <div class="me-row no-tap">
@@ -187,7 +187,7 @@
             </button>
             <button class="me-row" onclick="App.checkAppUpdate(true)">
               <span class="me-row-l"><strong>检查更新</strong><small id="meUpdateSub">支持自动热更新，无需重装 App，题库永不丢失</small></span>
-              <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.21</span> ›</span>
+              <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.22</span> ›</span>
             </button>
           </section>
 
@@ -209,13 +209,13 @@
         </div>
       </div>
 
-      <div class="me-footer-note" id="meFooterNote">暖灯 v4.21 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
+      <div class="me-footer-note" id="meFooterNote">暖灯 v4.22 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
     </main>
 
     <!-- 底部固定 4-Tab 原生导航栏（平板横屏 ≥900px 自动转为左侧独立 HD 导航栏） -->
     <nav class="app-bottom-nav" id="appBottomNav" aria-label="主导航">
       <div class="rail-brand" onclick="App.switchMainTab('home')" title="暖灯">
-        <img src="icons/icon-192.png?v=4.21" alt="暖灯" class="rail-brand-owl" />
+        <img src="icons/icon-192.png?v=4.22" alt="暖灯" class="rail-brand-owl" />
         <span class="rail-brand-name">暖灯</span>
       </div>
       <div class="bnav-items">
@@ -676,51 +676,87 @@
         </details>
       </div>
       <div class="modal-foot">
-        <button class="btn" onclick="App.openAICfgModal()">⚙️ 配置 API Key</button>
+        <button class="btn" onclick="App.openAICfgModal()">🎁 兑换码 / AI 配置</button>
         <button class="btn" onclick="App.closeModal('modalAI')">关闭</button>
       </div>
     </div>
   </div>
 
-  <!-- 弹窗 3：AI 接口配置（BYOK） -->
+  <!-- 弹窗 3：AI 能量码（免配置中转）与自带 API Key（双轨并存） -->
   <div class="modal-backdrop" id="modalAICfg">
     <div class="modal" style="max-width:520px">
       <div class="modal-head">
-        <h3>🤖 AI 接口配置</h3>
+        <h3>🤖 AI 能量码 &amp; 接口配置</h3>
         <button class="modal-close" onclick="App.closeModal('modalAICfg')">✕</button>
       </div>
       <div class="modal-body">
-        <div class="field">
-          <label>快捷模型预设</label>
-          <select id="cfgPreset" onchange="App.onPresetChange(this.value)"></select>
-          <div id="cfgPresetHint" style="font-size:0.79rem;color:var(--muted);margin-top:2px"></div>
+        <div class="seg-tabs" style="margin-bottom:12px">
+          <button type="button" class="seg-tab active" id="aiCfgTabRedeem" onclick="App.switchAICfgTab('redeem')">🎁 8 位兑换码（免配置）</button>
+          <button type="button" class="seg-tab" id="aiCfgTabByok" onclick="App.switchAICfgTab('byok')">🔑 自带 API Key</button>
         </div>
-        <div class="field">
-          <label>API Base URL（OpenAI 兼容地址）</label>
-          <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com/v1" />
-        </div>
-        <div class="form-grid">
+
+        <!-- 轨道 A：8 位兑换码免配置中转（学生推荐） -->
+        <div id="aiCfgModeRedeem">
+          <div id="redeemStatusCard" class="redeem-status-card" style="display:none"></div>
+
           <div class="field">
-            <label>模型名称（Model）</label>
-            <input type="text" id="cfgModel" placeholder="deepseek-chat" />
+            <label for="cfgRedeemCode">输入 8 位 AI 兑换码（手机与平板可共用余额）</label>
+            <div class="redeem-input-row">
+              <input type="text" id="cfgRedeemCode" class="redeem-code-input" maxlength="16" autocomplete="off" spellcheck="false" placeholder="例如：K7M9P2X4" onkeydown="if(event.key==='Enter'){event.preventDefault();App.activateRedeemCode();}" />
+              <button type="button" class="btn primary" id="btnActivateRedeem" onclick="App.activateRedeemCode()">✨ 激活</button>
+            </div>
+          </div>
+
+          <div id="redeemMsgBox" style="font-size:0.84rem;display:none"></div>
+
+          <div class="redeem-rules-box">
+            <div class="redeem-rules-title">⚡ 透明扣点说明（默认千问 qwen-plus 精讲）</div>
+            <ul class="redeem-rules-list">
+              <li><strong>1 点</strong>：单题 4 格秒懂精讲 / 问 AI 老师 1 轮 / 同考点变式 / 简答批改</li>
+              <li><strong>2 点</strong>：生成高频闪卡 / 冲刺路线 / 批量加工每批 12 题（自动切 qwen-flash 省点）</li>
+              <li><strong>防坑保障</strong>：上游波动自动退点；同码支持最多 3 台设备共用，无需自己折腾 API Key</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 轨道 B：自带 API Key（极客 / 老用户无缝保留） -->
+        <div id="aiCfgModeByok" style="display:none">
+          <div class="field">
+            <label>快捷模型预设</label>
+            <select id="cfgPreset" onchange="App.onPresetChange(this.value)"></select>
+            <div id="cfgPresetHint" style="font-size:0.79rem;color:var(--muted);margin-top:2px"></div>
           </div>
           <div class="field">
-            <label>每批处理题数（推荐 10~15）</label>
-            <input type="number" id="cfgBatchSize" min="5" max="25" value="12" />
+            <label>API Base URL（OpenAI 兼容地址）</label>
+            <input type="text" id="cfgBaseUrl" placeholder="https://api.deepseek.com/v1" />
           </div>
-        </div>
-        <div class="field">
-          <label>API Key（仅存在你自己的浏览器本地，绝不上传第三方）</label>
-          <div style="display:flex;gap:6px">
-            <input type="password" id="cfgApiKey" placeholder="sk-..." />
-            <button class="btn sm" type="button" onclick="App.toggleKeyVisible()">👁️</button>
+          <div class="form-grid">
+            <div class="field">
+              <label>模型名称（Model）</label>
+              <input type="text" id="cfgModel" placeholder="deepseek-chat" />
+            </div>
+            <div class="field">
+              <label>每批处理题数（推荐 10~15）</label>
+              <input type="number" id="cfgBatchSize" min="5" max="25" value="12" />
+            </div>
           </div>
+          <div class="field">
+            <label>API Key（仅存在你自己的浏览器本地，绝不上传第三方）</label>
+            <div style="display:flex;gap:6px">
+              <input type="password" id="cfgApiKey" placeholder="sk-..." />
+              <button class="btn sm" type="button" onclick="App.toggleKeyVisible()">👁️</button>
+            </div>
+          </div>
+          <div id="cfgTestResult" style="font-size:0.84rem;display:none"></div>
         </div>
-        <div id="cfgTestResult" style="font-size:0.84rem;display:none"></div>
       </div>
-      <div class="modal-foot">
-        <button class="btn" onclick="App.testAICfg()">🧪 测试连通性</button>
-        <button class="btn primary" onclick="App.saveAICfg()">💾 保存配置</button>
+      <div class="modal-foot" id="aiCfgFootRedeem">
+        <button type="button" class="btn" id="btnRefreshRedeem" style="display:none" onclick="App.refreshRedeemStatus(true)">↻ 刷新余额</button>
+        <button type="button" class="btn" onclick="App.closeModal('modalAICfg')">完成</button>
+      </div>
+      <div class="modal-foot" id="aiCfgFootByok" style="display:none">
+        <button type="button" class="btn" onclick="App.testAICfg()">🧪 测试连通性</button>
+        <button type="button" class="btn primary" onclick="App.saveAICfg()">💾 保存并切换为自有 Key</button>
       </div>
     </div>
   </div>
@@ -1035,11 +1071,11 @@
   <div class="toast" id="toast"></div>
 
   <!-- 应用核心模块（导题解析库 vendor/* 改为按需懒加载，首屏瘦身 80%+） -->
-  <script src="js/store.js?v=4.21"></script>
-  <script src="js/parser.js?v=4.21"></script>
-  <script src="js/ai.js?v=4.21"></script>
-  <script src="js/exporter.js?v=4.21"></script>
-  <script src="js/sync.js?v=4.21"></script>
-  <script src="js/app.js?v=4.21"></script>
+  <script src="js/store.js?v=4.22"></script>
+  <script src="js/parser.js?v=4.22"></script>
+  <script src="js/ai.js?v=4.22"></script>
+  <script src="js/exporter.js?v=4.22"></script>
+  <script src="js/sync.js?v=4.22"></script>
+  <script src="js/app.js?v=4.22"></script>
 </body>
 </html>

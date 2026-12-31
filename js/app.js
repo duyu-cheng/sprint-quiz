@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.21";
-  const APP_WEB_VERSION_CODE = 61;
+  const APP_WEB_VERSION = "4.22";
+  const APP_WEB_VERSION_CODE = 62;
   const DEFAULT_APK_URL = "https://nuandeng.top/apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
@@ -107,9 +107,15 @@
     });
   }
 
+  function isRedeemActive(cfg) {
+    const c = cfg || Store.getAIConfig();
+    return !!(c && c.mode === "redeem" && String(c.redeemCode || "").trim().length >= 8);
+  }
+
   function hasAIConfigured() {
     const cfg = Store.getAIConfig();
-    return !!(cfg.apiKey || cfg.preset === "ollama");
+    if (isRedeemActive(cfg)) return true;
+    return !!(cfg.mode === "byok" && (cfg.apiKey || cfg.preset === "ollama"));
   }
 
   function toast(msg, duration) {
@@ -186,14 +192,35 @@
 
   function refreshAITopBadge() {
     const cfg = Store.getAIConfig();
-    const ready = !!cfg.apiKey || cfg.preset === "ollama";
+    const redeemOn = isRedeemActive(cfg);
+    const byokOn = !redeemOn && cfg.mode === "byok" && (!!cfg.apiKey || cfg.preset === "ollama");
+    const ready = redeemOn || byokOn;
+    const meta = cfg.redeemMeta || null;
     const btn = document.getElementById("btnAICfgTop");
     if (btn) {
-      btn.textContent = ready ? "🤖 AI 已就绪" : "🤖 AI 配置";
-      btn.title = ready ? `当前模型：${cfg.model}` : "点击配置 API Key，解锁一键生成题眼/闪卡/计划";
+      if (redeemOn) {
+        const leftTxt = meta && meta.quotaLeft !== undefined ? `剩 ${meta.quotaLeft} 点` : "已激活";
+        btn.textContent = `⚡ ${leftTxt}`;
+        btn.title = `当前使用 8 位 AI 兑换码（${meta?.planLabel || "AI 能量码"}）`;
+      } else {
+        btn.textContent = byokOn ? "🤖 AI 已就绪" : "🤖 AI 配置";
+        btn.title = byokOn ? `当前模型：${cfg.model}` : "点击输入 8 位兑换码或配置 API Key";
+      }
     }
     const meAI = document.getElementById("meAIStatus");
-    if (meAI) meAI.textContent = ready ? `已就绪 · ${cfg.model}` : "未配置";
+    if (meAI) {
+      if (redeemOn) {
+        if (meta && meta.quotaLeft !== undefined) {
+          meAI.textContent = meta.quotaLeft > 0 ? `⚡ 剩 ${meta.quotaLeft} 点` : "🎁 点数已用完";
+        } else {
+          meAI.textContent = "🎁 兑换码已激活";
+        }
+      } else if (byokOn) {
+        meAI.textContent = `已就绪 · ${cfg.model}`;
+      } else {
+        meAI.textContent = "未配置";
+      }
+    }
   }
 
   // ========= v4.0 原生 4-Tab 主壳（首页 / 题库 / 闪卡 / 我的） =========
@@ -2083,22 +2110,23 @@
   function refreshFastSingleAIBadge() {
     const cfg = Store.getAIConfig();
     const suggested = (AI && typeof AI.getSuggestedFastModel === "function") ? AI.getSuggestedFastModel(cfg) : "";
+    const dispName = suggested === "nd-fast" ? "qwen-flash" : suggested;
     const btn = document.getElementById("meFastSingleBtn");
     const sub = document.getElementById("meFastSingleSub");
     if (btn) {
-      btn.textContent = prefs.fastSingleAI ? (suggested ? `已开 · ${suggested}` : "已开启") : "已关闭";
+      btn.textContent = prefs.fastSingleAI ? (dispName ? `已开 · ${dispName}` : "已开启") : "已关闭";
       btn.classList.toggle("primary", !!prefs.fastSingleAI);
     }
     if (sub) {
-      sub.textContent = suggested
-        ? `开启后单题精讲与追问优先走 ${suggested}（约 1.5~3 秒出完）`
+      sub.textContent = dispName
+        ? `开启后单题精讲与追问优先走 ${dispName}（约 1.5~3 秒出完）`
         : "千问/智谱/Gemini 接口支持自动切极速模型；当前接口已默认启用流式提速";
     }
   }
 
   function toggleFastSingleAI() {
     if (!prefs.fastSingleAI && !hasAIConfigured()) {
-      toast("请先在「我的 → AI 接口配置」填入 API Key", 2600);
+      toast("请先激活 8 位兑换码或配置自有 API Key", 2600);
       openAICfgModal();
       return;
     }
@@ -2108,19 +2136,21 @@
     refreshFastSingleAIBadge();
     const cfg = Store.getAIConfig();
     const fastModel = getEffectiveSingleModel(cfg);
+    const fastDisp = fastModel === "nd-fast" ? "qwen-flash" : fastModel;
     if (prefs.fastSingleAI) {
-      toast(fastModel
-        ? `⚡ 单题精讲已开启极速模型：${fastModel}（约 1.5~3 秒出完）`
+      toast(fastDisp
+        ? `⚡ 单题精讲已开启极速模型：${fastDisp}（约 1.5~3 秒出完）`
         : "⚡ 已开启极速模式（已启用流式输出与精简提速）", 2600);
     } else {
-      toast(`已恢复使用主模型：${cfg.model || "默认模型"}`);
+      const mainDisp = isRedeemActive(cfg) ? "qwen-plus" : (cfg.model || "默认模型");
+      toast(`已恢复使用主模型：${mainDisp}`);
     }
   }
 
   let prefetchInFlight = new Set();
   function toggleAutoPrefetch() {
     if (!prefs.autoPrefetch && !hasAIConfigured()) {
-      toast("请先在「我的 → AI 接口配置」填入千问 / DeepSeek Key", 2600);
+      toast("请先激活 8 位兑换码或配置自有 API Key", 2600);
       openAICfgModal();
       return;
     }
@@ -2493,7 +2523,7 @@
         </div>
       </div>`;
     } else if (q.type === "short") {
-      const hasKey = !!(Store.getAIConfig().apiKey || Store.getAIConfig().preset === "ollama");
+      const hasKey = hasAIConfigured();
       bodyHtml = `<div class="sub-area">
         <textarea class="text-area" id="shortAnswerInp" rows="4" ${rec ? "disabled" : ""} placeholder="可在此列出答题要点，再点下方查看参考答案自评...">${esc(rec ? rec.userText || "" : "")}</textarea>
         <div class="sub-actions">
@@ -3000,7 +3030,7 @@
   async function generateSingleAI(qId) {
     const cfg = Store.getAIConfig();
     if (!hasAIConfigured()) {
-      toast("填一次千问 / DeepSeek Key 即可秒出 4 格精讲（单题不到 2 厘钱）", 3200);
+      toast("输入 8 位兑换码免配即用，或填写自有 API Key 解锁 4 格精讲", 3200);
       openAICfgModal();
       return;
     }
@@ -3204,7 +3234,7 @@
 
   async function runVariantTest(qId) {
     if (!hasAIConfigured()) {
-      toast("请先填一次千问 / DeepSeek Key 再开启变式自测", 2800);
+      toast("请先激活 8 位兑换码或填写自有 API Key 再开启变式自测", 2800);
       openAICfgModal();
       return;
     }
@@ -3282,10 +3312,10 @@
 
     const nokeyHtml = !hasKey
       ? `<div class="tutor-nokey-box">
-          <strong>🔑 还没填 AI 接口 Key</strong>
-          <div style="margin-top:4px;color:var(--muted)">填一次你的千问 / DeepSeek Key 就能像请私教一样无限追问；没有 Key 也可以一键复制去免费网页 AI 问。</div>
+          <strong>🤖 还没启用 AI 老师</strong>
+          <div style="margin-top:4px;color:var(--muted)">输入 8 位兑换码即可免配置直接追问（或填自有千问 / DeepSeek Key）；也可以一键复制去免费网页 AI 问。</div>
           <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn primary sm" onclick="App.closeTutorSheet();App.openAICfgModal()">⚙️ 填 Key（10 秒）</button>
+            <button class="btn primary sm" onclick="App.closeTutorSheet();App.openAICfgModal()">🎁 兑换码 / 配 Key</button>
             <button class="btn sm" onclick="App.copyAskAI('${q.id}')">📋 复制去豆包/千问问</button>
           </div>
         </div>`
@@ -3334,7 +3364,7 @@
     if (!q) return;
 
     if (!hasAIConfigured()) {
-      toast("请先配置千问 / DeepSeek Key，或点下方一键复制去豆包免费问", 2800);
+      toast("请先激活 8 位兑换码或配置自有 API Key，也可一键复制去豆包免费问", 2800);
       renderTutorBody();
       return;
     }
@@ -4920,8 +4950,8 @@ D. 芽孢
   async function runAIExtractFromPending() {
     if (!pendingParse || !pendingParse.rawText) return;
     const cfg = Store.getAIConfig();
-    if (!cfg.apiKey && cfg.preset !== "ollama") {
-      toast("请先配置 API Key，或点右侧「复制零 Key 拆题提示词」免费处理！", 3200);
+    if (!hasAIConfigured()) {
+      toast("请先激活 8 位兑换码或配置 API Key，也可点右侧「复制零 Key 拆题提示词」！", 3200);
       openAICfgModal();
       return;
     }
@@ -5021,25 +5051,38 @@ D. 芽孢
   function openEnhanceModal() {
     if (!currentBank) return;
     const cfg = Store.getAIConfig();
-    const ready = !!cfg.apiKey || cfg.preset === "ollama";
+    const redeemOn = isRedeemActive(cfg);
+    const ready = hasAIConfigured();
     const stats = Parser.summarizeQuestions(currentBank.questions || []);
     const missing = stats.total - stats.withCue;
 
     const estBatches = Math.max(1, Math.ceil(missing / 12));
     const estSec = Math.max(8, Math.ceil(estBatches / 4) * 8);
-    document.getElementById("byokStatusBanner").innerHTML = ready
-      ? `✅ 模型 <strong>${esc(cfg.model)}</strong> · 已补 <strong>${stats.withCue}/${stats.total}</strong> 题 · 剩余 <strong>${missing}</strong> 题（约 <strong>${estSec} 秒</strong>）`
-      : `⚠️ 还未填 API Key：<button class="btn sm primary" style="margin:0 4px" onclick="App.openAICfgModal()">去填 Key</button> 或在下方用<strong>零 Key 免费接力</strong>`;
+    const estPts = estBatches * 2 + 4;
+    if (redeemOn) {
+      const m = cfg.redeemMeta || {};
+      const leftTxt = m.quotaLeft !== undefined ? `剩 <strong>${m.quotaLeft}</strong> 点` : "已激活";
+      document.getElementById("byokStatusBanner").innerHTML =
+        `🎁 <strong>${esc(m.planLabel || "AI 能量码")}</strong>（${leftTxt}）· 待补 <strong>${missing}</strong> 题（全库加工约需 <strong>${estPts} 点</strong>，约 ${estSec} 秒）`;
+    } else {
+      document.getElementById("byokStatusBanner").innerHTML = ready
+        ? `✅ 模型 <strong>${esc(cfg.model)}</strong> · 已补 <strong>${stats.withCue}/${stats.total}</strong> 题 · 剩余 <strong>${missing}</strong> 题（约 <strong>${estSec} 秒</strong>）`
+        : `⚠️ 还未激活 AI：<button class="btn sm primary" style="margin:0 4px" onclick="App.openAICfgModal()">输 8 位兑换码 / 配 Key</button> 或用下方<strong>零 Key 免费接力</strong>`;
+    }
 
-    // 双模型分流默认推荐（千问用户自动预填 qwen-flash）
+    // 双模型分流默认推荐（兑换码模式服务端自动锁 qwen-flash，隐藏自填框防困惑）
     const bmChk = document.getElementById("chkFastBatchModel");
     const bmInp = document.getElementById("aiBatchModelInp");
-    const isQwen = /qianwen|dashscope/i.test(cfg.baseUrl || "") || /^qwen/i.test(cfg.model || "");
-    if (bmInp && !bmInp.value) {
-      bmInp.value = isQwen ? "qwen-flash" : (cfg.model || "deepseek-chat");
-    }
-    if (bmChk && isQwen && /plus/i.test(cfg.model || "") && missing >= 40) {
-      bmChk.checked = true;
+    const bmRow = bmChk ? bmChk.closest(".check-item") : null;
+    if (bmRow) bmRow.style.display = redeemOn ? "none" : "";
+    if (!redeemOn) {
+      const isQwen = /qianwen|dashscope/i.test(cfg.baseUrl || "") || /^qwen/i.test(cfg.model || "");
+      if (bmInp && !bmInp.value) {
+        bmInp.value = isQwen ? "qwen-flash" : (cfg.model || "deepseek-chat");
+      }
+      if (bmChk && isQwen && /plus/i.test(cfg.model || "") && missing >= 40) {
+        bmChk.checked = true;
+      }
     }
 
     const daysSel = document.getElementById("aiPlanDays");
@@ -5079,8 +5122,8 @@ D. 芽孢
   async function runEnhanceFlow(fastOnly) {
     if (!currentBank) return;
     const cfg = Store.getAIConfig();
-    if (!cfg.apiKey && cfg.preset !== "ollama") {
-      toast("请先配置 API Key，或切到「零 Key 提示词接力」免费处理");
+    if (!hasAIConfigured()) {
+      toast("请先激活 8 位兑换码或配置 API Key，也可切到「零 Key 提示词接力」免费处理");
       openAICfgModal();
       return;
     }
@@ -5206,7 +5249,66 @@ D. 芽孢
     }
   }
 
-  // ========= 弹窗 3：AI 接口配置 =========
+  // ========= 弹窗 3：8 位 AI 兑换码 + 自带 API Key 双轨配置 =========
+  let curAICfgTab = "redeem";
+
+  function formatRedeemExpire(ts) {
+    if (!ts) return "长期有效";
+    const d = new Date(Number(ts));
+    if (isNaN(d.getTime())) return "长期有效";
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function renderRedeemStatusCard() {
+    const cfg = Store.getAIConfig();
+    const card = document.getElementById("redeemStatusCard");
+    const refBtn = document.getElementById("btnRefreshRedeem");
+    if (!card) return;
+    const active = isRedeemActive(cfg);
+    if (refBtn) refBtn.style.display = active ? "" : "none";
+    if (!active) {
+      card.style.display = "none";
+      return;
+    }
+    const m = cfg.redeemMeta || {};
+    const total = Number(m.quotaTotal) || 0;
+    const left = m.quotaLeft !== undefined ? Number(m.quotaLeft) : total;
+    const pct = total > 0 ? Math.max(0, Math.min(100, Math.round((left / total) * 100))) : 100;
+    const isEmpty = total > 0 && left <= 0;
+    card.className = "redeem-status-card" + (isEmpty ? " empty" : "");
+    card.style.display = "";
+    card.innerHTML = `
+      <div class="redeem-st-top">
+        <span class="redeem-st-plan">${isEmpty ? "⚠️ 点数已用完" : "✅ 已激活"} · ${esc(m.planLabel || "AI 能量码")}</span>
+        <span class="redeem-st-hint">${esc(m.codeHint || (cfg.redeemCode.slice(0, 2) + "••••" + cfg.redeemCode.slice(-2)))}</span>
+      </div>
+      <div class="redeem-st-quota">
+        <span class="redeem-st-num">⚡ ${left}<small>/ ${total || "--"} 点</small></span>
+        <span style="font-size:0.78rem;color:var(--muted)">${isEmpty ? "可输入新码续期" : "默认 qwen-plus 精讲"}</span>
+      </div>
+      <div class="progress-line" style="margin:0"><div class="progress-fill" style="width:${pct}%"></div></div>
+      <div class="redeem-st-meta">
+        <span>有效期至：${esc(formatRedeemExpire(m.expiresAt))}${m.maxDevices ? ` · 设备 ${m.activeDevices || 1}/${m.maxDevices}` : ""}</span>
+        <button type="button" class="mini-btn" onclick="App.unbindRedeemCode()">退出此码</button>
+      </div>
+    `;
+  }
+
+  function switchAICfgTab(tab) {
+    curAICfgTab = tab === "byok" ? "byok" : "redeem";
+    document.getElementById("aiCfgTabRedeem")?.classList.toggle("active", curAICfgTab === "redeem");
+    document.getElementById("aiCfgTabByok")?.classList.toggle("active", curAICfgTab === "byok");
+    const rBox = document.getElementById("aiCfgModeRedeem");
+    const bBox = document.getElementById("aiCfgModeByok");
+    const rFoot = document.getElementById("aiCfgFootRedeem");
+    const bFoot = document.getElementById("aiCfgFootByok");
+    if (rBox) rBox.style.display = curAICfgTab === "redeem" ? "" : "none";
+    if (bBox) bBox.style.display = curAICfgTab === "byok" ? "" : "none";
+    if (rFoot) rFoot.style.display = curAICfgTab === "redeem" ? "" : "none";
+    if (bFoot) bFoot.style.display = curAICfgTab === "byok" ? "" : "none";
+    if (curAICfgTab === "redeem") renderRedeemStatusCard();
+  }
+
   function openAICfgModal() {
     const cfg = Store.getAIConfig();
     const sel = document.getElementById("cfgPreset");
@@ -5218,7 +5320,119 @@ D. 芽孢
     document.getElementById("cfgBatchSize").value = cfg.batchSize || 12;
     document.getElementById("cfgPresetHint").textContent = AI.PRESETS[sel.value]?.hint || "";
     document.getElementById("cfgTestResult").style.display = "none";
+
+    const codeInp = document.getElementById("cfgRedeemCode");
+    if (codeInp) codeInp.value = cfg.redeemCode || "";
+    const msgBox = document.getElementById("redeemMsgBox");
+    if (msgBox) msgBox.style.display = "none";
+
+    renderRedeemStatusCard();
+    const initTab = (cfg.mode === "byok" && (cfg.apiKey || cfg.preset === "ollama") && !cfg.redeemCode) ? "byok" : "redeem";
+    switchAICfgTab(initTab);
     openModal("modalAICfg");
+    if (isRedeemActive(cfg)) {
+      refreshRedeemStatus(false);
+    }
+  }
+
+  async function activateRedeemCode() {
+    const inp = document.getElementById("cfgRedeemCode");
+    const btn = document.getElementById("btnActivateRedeem");
+    const box = document.getElementById("redeemMsgBox");
+    const raw = (inp ? inp.value : "").trim();
+    const clean = AI.normalizeRedeemCode(raw);
+    if (clean.length < 8) {
+      if (box) {
+        box.style.display = "";
+        box.innerHTML = `<div class="warn-banner">请输入完整的 8 位兑换码（不区分大小写）</div>`;
+      }
+      return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = "校验中..."; }
+    if (box) {
+      box.style.display = "";
+      box.innerHTML = `<div class="preview-box">⏳ 正在核验兑换码并同步云端余额...</div>`;
+    }
+    try {
+      const info = await AI.checkRedeemCode(clean);
+      const cfg = Store.getAIConfig();
+      cfg.mode = "redeem";
+      cfg.redeemCode = clean;
+      cfg.redeemMeta = {
+        codeHint: info.codeHint,
+        planType: info.planType,
+        planLabel: info.planLabel,
+        quotaTotal: info.quotaTotal,
+        quotaUsed: info.quotaUsed,
+        quotaLeft: info.quotaLeft,
+        expiresAt: info.expiresAt,
+        activeDevices: info.activeDevices,
+        maxDevices: info.maxDevices,
+        meta: info.meta || {},
+        updatedAt: Date.now()
+      };
+      Store.saveAIConfig(cfg);
+      if (inp) inp.value = clean;
+      renderRedeemStatusCard();
+      refreshAITopBadge();
+      refreshFastSingleAIBadge();
+      if (box) {
+        box.innerHTML = `<div class="preview-box" style="border-color:var(--ok);color:var(--ok)">✅ 激活成功！已获得 <strong>${esc(info.planLabel)}</strong>，当前剩余 <strong>${info.quotaLeft}</strong> 点，直接去刷题即可！</div>`;
+      }
+      if (document.getElementById("modalAI")?.classList.contains("open") && currentBank) {
+        openEnhanceModal();
+      }
+      toast(`🎉 兑换码激活成功！当前剩余 ${info.quotaLeft} 点`, 2800);
+    } catch (e) {
+      if (box) {
+        box.innerHTML = `<div class="warn-banner">❌ ${esc(e.message || "激活失败")}</div>`;
+      }
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = "✨ 激活"; }
+    }
+  }
+
+  async function refreshRedeemStatus(showToast) {
+    const cfg = Store.getAIConfig();
+    if (!isRedeemActive(cfg)) return;
+    try {
+      const info = await AI.checkRedeemCode(cfg.redeemCode);
+      Store.updateRedeemMeta({
+        codeHint: info.codeHint,
+        planType: info.planType,
+        planLabel: info.planLabel,
+        quotaTotal: info.quotaTotal,
+        quotaUsed: info.quotaUsed,
+        quotaLeft: info.quotaLeft,
+        expiresAt: info.expiresAt,
+        activeDevices: info.activeDevices,
+        maxDevices: info.maxDevices,
+        meta: info.meta || {}
+      });
+      renderRedeemStatusCard();
+      refreshAITopBadge();
+      if (showToast) toast(`⚡ 余额已刷新：剩余 ${info.quotaLeft} / ${info.quotaTotal} 点`);
+    } catch (e) {
+      if (showToast) toast("⚠️ 刷新失败：" + (e.message || "网络异常"), 3000);
+    }
+  }
+
+  function unbindRedeemCode() {
+    const cfg = Store.getAIConfig();
+    cfg.redeemCode = "";
+    cfg.redeemMeta = null;
+    if (cfg.apiKey || cfg.preset === "ollama") {
+      cfg.mode = "byok";
+    }
+    Store.saveAIConfig(cfg);
+    const inp = document.getElementById("cfgRedeemCode");
+    if (inp) inp.value = "";
+    const box = document.getElementById("redeemMsgBox");
+    if (box) box.style.display = "none";
+    renderRedeemStatusCard();
+    refreshAITopBadge();
+    refreshFastSingleAIBadge();
+    toast("已在本机退出当前兑换码（云端剩余点数保留不变）");
   }
 
   function onPresetChange(presetKey) {
@@ -5235,13 +5449,15 @@ D. 芽孢
   }
 
   function readAICfgForm() {
-    return {
+    const prev = Store.getAIConfig();
+    return Object.assign({}, prev, {
+      mode: "byok",
       preset: document.getElementById("cfgPreset").value,
       baseUrl: document.getElementById("cfgBaseUrl").value.trim(),
       model: document.getElementById("cfgModel").value.trim(),
       apiKey: document.getElementById("cfgApiKey").value.trim(),
       batchSize: parseInt(document.getElementById("cfgBatchSize").value, 10) || 12
-    };
+    });
   }
 
   function saveAICfg() {
@@ -5253,7 +5469,7 @@ D. 芽孢
     if (document.getElementById("modalAI")?.classList.contains("open") && currentBank) {
       openEnhanceModal();
     }
-    toast("💾 AI 配置已保存在本机浏览器！");
+    toast("💾 已切换并保存自有 API Key（仅存本机）！");
   }
 
   async function testAICfg() {
@@ -5349,6 +5565,12 @@ D. 芽孢
   // ========= 启动 =========
   async function init() {
     global.__onOtaEvent = handleOtaEvent;
+    global.__onRedeemQuotaUpdated = () => {
+      refreshAITopBadge();
+      if (document.getElementById("modalAICfg")?.classList.contains("open")) {
+        renderRedeemStatusCard();
+      }
+    };
     document.documentElement.style.setProperty("--fs", (prefs.fs || 17) + "px");
     setTheme(prefs.theme || "warm");
     refreshAITopBadge();
@@ -5358,6 +5580,9 @@ D. 芽孢
     await switchMainTab("home");
     refreshVersionBadges();
     refreshCloudSyncBadge();
+    if (isRedeemActive()) {
+      setTimeout(() => refreshRedeemStatus(false), 900);
+    }
     if (CloudSync) {
       CloudSync.onStatusChange((snap) => refreshCloudSyncBadge(snap));
       CloudSync.onSynced(async (ev) => {
@@ -5408,7 +5633,7 @@ D. 芽孢
     openImportModal, closeModal, switchImportMode, handleFileSelect, handlePasteParse, fillSamplePaste,
     runAIExtractFromPending, copyExtractRelayFromPending, confirmImport, toggleMobileDrawer,
     openEnhanceModal, switchAIMode, startFastEnhance, startBatchEnhance, stopBatchEnhance, copyRelayPrompt, applyRelayJSON, toggleAutoPrefetch,
-    openAICfgModal, onPresetChange, toggleKeyVisible, saveAICfg, testAICfg,
+    openAICfgModal, switchAICfgTab, activateRedeemCode, refreshRedeemStatus, unbindRedeemCode, onPresetChange, toggleKeyVisible, saveAICfg, testAICfg,
     triggerPWAInstall, runDeferredPwaInstall, dismissPWABanner, copySiteUrl, openImgLightbox, closeImgLightbox, restoreOfficialBanks,
     openEditQuestion, onEditTypeChange, updateEditOption, addEditOption, removeEditOption,
     toggleEditAns, saveEditQuestion, deleteEditingQuestion, deleteQuestionById,

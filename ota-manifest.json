@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.21",
-  "webVersionCode": 61,
+  "webVersion": "4.22",
+  "webVersionCode": 62,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://nuandeng.top/apk",
-  "changelog": "① 官网 nuandeng.top 首页右上角新增「↓ App」极速下载入口（仅网页版显示，装好安卓包自动隐藏）并启用纯英文官方下载短链 https://nuandeng.top/apk（微信内自动引导跳浏览器）；② 公共题库「诊断学期末冲刺」全面升级为 621 题大纲全覆盖版（含 100 张高频闪卡与全套 AI 题眼秒选），旧版已领用户支持一键保留进度升级。",
+  "changelog": "① 上线「🎁 8 位兑换码免配置 AI 卡密中转」：输入 8 位兑换码即可直接使用 4 格 AI 秒杀精讲（默认千问 qwen-plus，批量自动切 qwen-flash 省点）、问 AI 老师、变式自测与全库加工，无需自己折腾 API Key，同时 100% 保留「自带 API Key」极客双轨；② 实时显示剩余点数、有效期与活跃设备数，支持上游波动自动退点与手机平板共用余额。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "7e407ef0b741d8fbe45b8425dbcdb01a560b3869aed7e2094341b8cd2b9c38d1",
-      "size": 59153
+      "sha256": "7d38be5c4a8d474c2f5c170c6b6fc8c7ba2b4540aed9403247fb379a2dc939e9",
+      "size": 61758
     },
     {
       "path": "manifest.webmanifest",
@@ -19,13 +19,13 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "fed37ed354a4d6d76e07063ce600a9f376a533854e58df2a411741e1f2a69d50",
-      "size": 96333
+      "sha256": "4741be68341d48185a8f83d41111974795340516ec5f78129f08d6542cb40a6d",
+      "size": 98506
     },
     {
       "path": "js/store.js",
-      "sha256": "92039ab80c0c2b1ee084cab5269bc4774e4d0938bf59eedbb097804962e5aa3d",
-      "size": 34285
+      "sha256": "72b1bd500d5d4f14433e95ecb7d4246d2ba7a8ed3df251151d5b2481b593df3f",
+      "size": 35868
     },
     {
       "path": "js/parser.js",
@@ -34,8 +34,8 @@
     },
     {
       "path": "js/ai.js",
-      "sha256": "4e6b6bb6df9b59b5ab5c64fa33f20afac9576070c5dc983d087556f083442e74",
-      "size": 51506
+      "sha256": "137dc5bb51da37c551bad3370fb06ef9c9eaf76a7b8669f1c1fc5a2a3dcc120c",
+      "size": 57148
     },
     {
       "path": "js/exporter.js",
@@ -49,8 +49,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "55a978a4ac40f2540f44c9e7fda20433a2d848ece8503aae4fddad415e7806bc",
-      "size": 236690
+      "sha256": "fead3213ed023bacf2777fc929ade745ab535cec04a46b471d9db7c9b5841152",
+      "size": 246315
     },
     {
       "path": "banks/manifest.json",

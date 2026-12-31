@@ -119,10 +119,86 @@
     });
   }
 
+  const RELAY_API_BASE = "https://api.nuandeng.top";
+
+  function isRedeemMode(cfg) {
+    return !!(cfg && cfg.mode === "redeem" && String(cfg.redeemCode || "").trim());
+  }
+
+  function normalizeRedeemCode(raw) {
+    return String(raw || "").trim().toUpperCase().replace(/[\s\-_]+/g, "");
+  }
+
+  function getClientDeviceId() {
+    if (global.AppStore && typeof global.AppStore.getDeviceId === "function") {
+      return global.AppStore.getDeviceId();
+    }
+    return "";
+  }
+
+  function syncQuotaFromHeaders(resp) {
+    if (!resp || !resp.headers) return;
+    const leftStr = resp.headers.get("X-ND-Quota-Left");
+    if (leftStr === null || leftStr === "") return;
+    const patch = {
+      quotaLeft: Math.max(0, parseInt(leftStr, 10) || 0),
+    };
+    const totalStr = resp.headers.get("X-ND-Quota-Total");
+    if (totalStr) patch.quotaTotal = Math.max(0, parseInt(totalStr, 10) || 0);
+    const expStr = resp.headers.get("X-ND-Expires-At");
+    if (expStr !== null && expStr !== "") patch.expiresAt = Number(expStr) || 0;
+    const lblStr = resp.headers.get("X-ND-Plan-Label");
+    if (lblStr) {
+      try { patch.planLabel = decodeURIComponent(lblStr); } catch (_) { patch.planLabel = lblStr; }
+    }
+    const costStr = resp.headers.get("X-ND-Points-Cost");
+    if (costStr) patch.lastCost = Number(costStr) || 0;
+    if (global.AppStore && typeof global.AppStore.updateRedeemMeta === "function") {
+      global.AppStore.updateRedeemMeta(patch);
+    }
+    if (typeof global.__onRedeemQuotaUpdated === "function") {
+      try { global.__onRedeemQuotaUpdated(patch); } catch (_) {}
+    }
+  }
+
+  async function checkRedeemCode(rawCode) {
+    const clean = normalizeRedeemCode(rawCode);
+    if (clean.length < 8) {
+      throw new Error("请输入完整的 8 位兑换码（字母与数字）");
+    }
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 14000) : null;
+    try {
+      const resp = await fetch(RELAY_API_BASE + "/api/redeem/status", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-ND-Device": getClientDeviceId()
+        },
+        body: JSON.stringify({ code: clean }),
+        cache: "no-store",
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok === false) {
+        throw new Error(data.error || `兑换码校验失败（HTTP ${resp.status}）`);
+      }
+      return data;
+    } catch (e) {
+      if (e && e.name === "AbortError") {
+        throw new Error("连接云端超时，请检查网络后重试");
+      }
+      throw e;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   const noThinkingRejectedEndpoints = new Set();
 
   function getSuggestedFastModel(cfg) {
     if (!cfg) return "";
+    if (isRedeemMode(cfg)) return "nd-fast";
     if (cfg.fastModel && String(cfg.fastModel).trim()) return String(cfg.fastModel).trim();
     const base = String(cfg.baseUrl || "");
     const model = String(cfg.model || "");
@@ -134,6 +210,7 @@
   }
 
   function shouldDisableThinking(cfg, modelName, endpoint) {
+    if (isRedeemMode(cfg)) return false; // 中转服务端自动处理，无需前端传私有字段
     if (noThinkingRejectedEndpoints.has(endpoint)) return false;
     const base = String((cfg && cfg.baseUrl) || "");
     const m = String(modelName || (cfg && cfg.model) || "");
@@ -141,16 +218,46 @@
     return /qianwen|dashscope/i.test(base) || /^qwen/i.test(m);
   }
 
+  function resolveCallTarget(cfg, options, extraHeaders) {
+    const useRedeem = isRedeemMode(cfg);
+    if (useRedeem) {
+      const code = normalizeRedeemCode(cfg.redeemCode);
+      if (code.length < 8) throw new Error("请先在「AI 配置」输入 8 位兑换码");
+      const headers = Object.assign(
+        {
+          "Content-Type": "application/json",
+          "Authorization": "Bearer " + code,
+          "X-ND-Device": getClientDeviceId()
+        },
+        extraHeaders || {}
+      );
+      if (options && options.action) headers["X-ND-Action"] = String(options.action);
+      const modelName = (options && options.modelOverride) ? options.modelOverride : "nd-smart";
+      return {
+        useRedeem: true,
+        endpoint: RELAY_API_BASE + "/api/ai/v1/chat/completions",
+        headers,
+        modelName
+      };
+    }
+    if (!cfg || !cfg.baseUrl) throw new Error("请先在「AI 配置」激活 8 位兑换码或填写 API Key");
+    if (!cfg.apiKey && cfg.preset !== "ollama") throw new Error("请先在「AI 配置」激活 8 位兑换码或填写 API Key");
+    const headers = Object.assign({ "Content-Type": "application/json" }, extraHeaders || {});
+    if (cfg.apiKey) headers["Authorization"] = "Bearer " + cfg.apiKey.trim();
+    const modelName = (options && options.modelOverride) || cfg.model || "deepseek-chat";
+    return {
+      useRedeem: false,
+      endpoint: cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions",
+      headers,
+      modelName
+    };
+  }
+
   async function chatCompletion(cfg, messages, opts) {
     const options = opts || {};
-    if (!cfg || !cfg.baseUrl) throw new Error("请先在「AI 配置」中填写 Base URL");
-    if (!cfg.apiKey && cfg.preset !== "ollama") throw new Error("请先在「AI 配置」中填写你的 API Key");
+    const target = resolveCallTarget(cfg, options);
+    const { endpoint, headers, modelName, useRedeem } = target;
 
-    const endpoint = cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-    const headers = { "Content-Type": "application/json" };
-    if (cfg.apiKey) headers["Authorization"] = "Bearer " + cfg.apiKey.trim();
-
-    const modelName = options.modelOverride || cfg.model || "deepseek-chat";
     const buildBody = (allowNoThink) => {
       const b = {
         model: modelName,
@@ -188,21 +295,34 @@
         });
         clearTimeout(timer);
         if (options.signal) options.signal.removeEventListener("abort", onParentAbort);
+        if (useRedeem) syncQuotaFromHeaders(resp);
 
         if (!resp.ok) {
-          let errMsg = `HTTP ${resp.status}`;
+          let rawDetail = "";
+          let parsedErr = null;
           try {
-            const j = await resp.json();
-            errMsg += " - " + (j.error?.message || j.message || JSON.stringify(j).slice(0, 180));
+            parsedErr = await resp.json();
+            rawDetail = parsedErr?.error?.message || parsedErr?.message || JSON.stringify(parsedErr).slice(0, 180);
           } catch (e) {}
+          if (useRedeem && resp.status === 402 && parsedErr?.error?.quotaLeft !== undefined) {
+            if (global.AppStore && typeof global.AppStore.updateRedeemMeta === "function") {
+              global.AppStore.updateRedeemMeta({ quotaLeft: Number(parsedErr.error.quotaLeft) || 0 });
+            }
+            if (typeof global.__onRedeemQuotaUpdated === "function") {
+              try { global.__onRedeemQuotaUpdated({ quotaLeft: Number(parsedErr.error.quotaLeft) || 0 }); } catch (_) {}
+            }
+          }
           if (resp.status === 400 && body.enable_thinking === false && !triedNoThinkFallback) {
             noThinkingRejectedEndpoints.add(endpoint);
             triedNoThinkFallback = true;
             attempt--;
             continue;
           }
-          const err = new Error("AI 接口返回错误：" + errMsg);
-          // 鉴权/余额等确定性错误不重试
+          const errMsg = useRedeem && rawDetail
+            ? rawDetail
+            : ("AI 接口返回错误：" + `HTTP ${resp.status}` + (rawDetail ? " - " + rawDetail : ""));
+          const err = new Error(errMsg);
+          // 鉴权/余额/禁用等确定性错误不重试
           if ([400, 401, 402, 403, 404].includes(resp.status)) throw err;
           throw Object.assign(err, { retryable: true });
         }
@@ -240,14 +360,8 @@
    */
   async function chatCompletionStream(cfg, messages, opts) {
     const options = opts || {};
-    if (!cfg || !cfg.baseUrl) throw new Error("请先在「AI 配置」中填写 Base URL");
-    if (!cfg.apiKey && cfg.preset !== "ollama") throw new Error("请先在「AI 配置」中填写你的 API Key");
-
-    const endpoint = cfg.baseUrl.replace(/\/+$/, "") + "/chat/completions";
-    const headers = { "Content-Type": "application/json", "Accept": "text/event-stream, application/json" };
-    if (cfg.apiKey) headers["Authorization"] = "Bearer " + cfg.apiKey.trim();
-
-    const modelName = options.modelOverride || cfg.model || "deepseek-chat";
+    const target = resolveCallTarget(cfg, options, { "Accept": "text/event-stream, application/json" });
+    const { endpoint, headers, modelName, useRedeem } = target;
     const stallTimeoutMs = options.stallTimeoutMs ?? 20000;
     const onDelta = typeof options.onDelta === "function" ? options.onDelta : null;
 
@@ -281,18 +395,31 @@
           body: JSON.stringify(body),
           signal: ctrl.signal
         });
+        if (useRedeem) syncQuotaFromHeaders(resp);
 
         if (!resp.ok) {
-          let errMsg = `HTTP ${resp.status}`;
+          let rawDetail = "";
+          let parsedErr = null;
           try {
-            const j = await resp.json();
-            errMsg += " - " + (j.error?.message || j.message || JSON.stringify(j).slice(0, 180));
+            parsedErr = await resp.json();
+            rawDetail = parsedErr?.error?.message || parsedErr?.message || JSON.stringify(parsedErr).slice(0, 180);
           } catch (e) {}
+          if (useRedeem && resp.status === 402 && parsedErr?.error?.quotaLeft !== undefined) {
+            if (global.AppStore && typeof global.AppStore.updateRedeemMeta === "function") {
+              global.AppStore.updateRedeemMeta({ quotaLeft: Number(parsedErr.error.quotaLeft) || 0 });
+            }
+            if (typeof global.__onRedeemQuotaUpdated === "function") {
+              try { global.__onRedeemQuotaUpdated({ quotaLeft: Number(parsedErr.error.quotaLeft) || 0 }); } catch (_) {}
+            }
+          }
           if (resp.status === 400 && body.enable_thinking === false) {
             noThinkingRejectedEndpoints.add(endpoint);
             return { retryNoThink: true };
           }
-          const err = new Error("AI 接口返回错误：" + errMsg);
+          const errMsg = useRedeem && rawDetail
+            ? rawDetail
+            : ("AI 接口返回错误：" + `HTTP ${resp.status}` + (rawDetail ? " - " + rawDetail : ""));
+          const err = new Error(errMsg);
           if ([400, 401, 402, 403, 404].includes(resp.status)) err.fatal = true;
           throw err;
         }
@@ -461,7 +588,7 @@
         { role: "system", content: "你是连接测试助手，只回复 OK 两个字母。" },
         { role: "user", content: "ping" }
       ],
-      { temperature: 0, maxTokens: 16 }
+      { temperature: 0, maxTokens: 16, action: "ping" }
     );
     return reply.trim();
   }
@@ -505,7 +632,7 @@
           { role: "system", content: sysPrompt },
           { role: "user", content: `以下是第 ${i + 1}/${chunks.length} 段原始题库文本，请抽取全部题目并输出 JSON 数组：\n\n${chunks[i]}` }
         ],
-        { temperature: 0.2, signal }
+        { temperature: 0.2, signal, action: "extract", modelOverride: isRedeemMode(cfg) ? "nd-fast" : "" }
       );
 
       try {
@@ -593,7 +720,7 @@
             { role: "system", content: cardPrompt },
             { role: "user", content: `章节题量：${JSON.stringify(chapCounts)}\n考点抽样：\n${sampleCues.slice(0, 3200)}` }
           ],
-          { temperature: 0.3, maxTokens: 2000, timeoutMs: 28000, retries: 1, signal }
+          { temperature: 0.3, maxTokens: 2000, timeoutMs: 28000, retries: 1, signal, action: "cards", modelOverride: isRedeemMode(cfg) ? "nd-fast" : "" }
         );
         const cards = safeParseJSON(cardContent);
         if (Array.isArray(cards) && cards.length) {
@@ -634,7 +761,7 @@
             { role: "system", content: planPrompt },
             { role: "user", content: `章节题量：${JSON.stringify(chapCounts)}\n章节列表：${JSON.stringify(chapNames)}` }
           ],
-          { temperature: 0.25, maxTokens: 1100, timeoutMs: 25000, retries: 1, signal }
+          { temperature: 0.25, maxTokens: 1100, timeoutMs: 25000, retries: 1, signal, action: "plan", modelOverride: isRedeemMode(cfg) ? "nd-fast" : "" }
         );
         const planObj = safeParseJSON(planContent);
         if (planObj && Array.isArray(planObj.plan) && planObj.plan.length) {
@@ -722,7 +849,7 @@
               { role: "system", content: sysPrompt },
               { role: "user", content: `科目：《${bank.name}》\n待加工题目 JSON：\n${JSON.stringify(compactInput)}` }
             ],
-            { temperature: 0.25, signal, timeoutMs: 32000, retries: 1 }
+            { temperature: 0.25, signal, timeoutMs: 32000, retries: 1, action: "batch", modelOverride: isRedeemMode(cfg) ? "nd-fast" : "" }
           );
           const enriched = safeParseJSON(content);
           const list = Array.isArray(enriched) ? enriched : (enriched.questions || []);
@@ -904,6 +1031,7 @@
       temperature: 0.35,
       maxTokens: 560,
       modelOverride: opts.modelOverride || "",
+      action: "single",
       signal: opts.signal
     };
 
@@ -1010,7 +1138,7 @@
         { role: "system", content: sysPrompt },
         { role: "user", content: formatQuestionContext(q, bankName, "") + masterHint }
       ],
-      { temperature: 0.5 }
+      { temperature: 0.5, action: "variant" }
     );
     const d = safeParseJSON(content);
     return {
@@ -1054,6 +1182,7 @@ ${formatQuestionContext(q, bankName, opts.userChoice || "")}${killerCtx}`;
         temperature: 0.45,
         maxTokens: 450,
         modelOverride: opts.modelOverride || "",
+        action: "tutor",
         stallTimeoutMs: 18000,
         onDelta: (_piece, full) => {
           const now = Date.now();
@@ -1067,6 +1196,7 @@ ${formatQuestionContext(q, bankName, opts.userChoice || "")}${killerCtx}`;
       temperature: 0.45,
       maxTokens: 450,
       modelOverride: opts.modelOverride || "",
+      action: "tutor",
       timeoutMs: 30000,
       retries: 1
     });
@@ -1099,7 +1229,7 @@ ${formatQuestionContext(q, bankName, opts.userChoice || "")}${killerCtx}`;
         { role: "system", content: sysPrompt },
         { role: "user", content: `题目：${q.stem}\n参考答案：${q.ans}\n学生作答：${userAnswer}` }
       ],
-      { temperature: 0.2 }
+      { temperature: 0.2, action: "grade" }
     );
     return safeParseJSON(content);
   }
@@ -1235,8 +1365,12 @@ ${JSON.stringify(slice)}`;
   }
 
   global.AppAI = {
+    RELAY_API_BASE,
     PRESETS,
     TUTOR_STYLES,
+    isRedeemMode,
+    normalizeRedeemCode,
+    checkRedeemCode,
     getSuggestedFastModel,
     safeParseJSON,
     testConnection,
