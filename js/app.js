@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.17";
-  const APP_WEB_VERSION_CODE = 57;
+  const APP_WEB_VERSION = "4.18";
+  const APP_WEB_VERSION_CODE = 58;
   const DEFAULT_APK_URL = "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
@@ -43,6 +43,9 @@
   let wrongSessionMode = false;
   let wrongSessionDone = {}; // { [qId]: true } 本轮错题重做中已重新作答的题
   let wrongPrevChoice = {};  // { [qId]: "A" } 进入错题重做前上次的误选记录
+  let wrongTagFilter = "";   // "" | "__untagged__" | 错因标签名（如 "蒙对" / "概念混淆"）
+  let noteSheetState = { qId: null, imgs: [] };
+  const PRESET_WRONG_TAGS = ["知识点不会", "概念混淆", "粗心看错", "思路偏差", "蒙错"];
   let multiDraft = new Set();
   let subReveal = false;
   let lastAiGrade = null; // { qId, result }
@@ -1619,11 +1622,16 @@
 
   async function redoWrongBook(opts) {
     if (!currentBank || !progress) return;
-    const wrongIds = Object.keys(progress.wrongSet || {}).filter((qid) =>
-      (currentBank.questions || []).some((q) => q.id === qid)
-    );
+    const o = opts || {};
+    const tag = o.wrongTag !== undefined ? String(o.wrongTag) : wrongTagFilter;
+    const wrongIds = Object.keys(progress.wrongSet || {}).filter((qid) => {
+      if (!(currentBank.questions || []).some((q) => q.id === qid)) return false;
+      if (!tag) return true;
+      const tags = getQuestionWrongTags(qid);
+      return tag === "__untagged__" ? tags.length === 0 : tags.includes(tag);
+    });
     if (!wrongIds.length) {
-      toast("🎉 太棒了！当前科目错题本已经全部清零啦！");
+      toast(tag ? `🎉「${tag === "__untagged__" ? "未标记错因" : tag}」下的错题已经全部清零啦！` : "🎉 太棒了！当前科目错题本已经全部清零啦！");
       return;
     }
 
@@ -1639,8 +1647,9 @@
     updateBankToolbar();
     if (activeTabName === "wrong") renderWrong();
 
-    enterPureQuiz({ state: "wrong" });
-    toast(`↺ 已重置 ${wrongIds.length} 道错题，答对自动移出错题本！`);
+    enterPureQuiz({ state: "wrong", wrongTag: tag });
+    const label = tag ? `「${tag === "__untagged__" ? "未标记错因" : tag}」` : "";
+    toast(`↺ 已重置 ${label}${wrongIds.length} 道错题，答对自动移出错题本！`);
   }
 
   async function redoCurrentGroup() {
@@ -1742,6 +1751,9 @@
       ["fDay", "fChap", "fType"].forEach((id) => { document.getElementById(id).value = "all"; });
       document.getElementById("fState").value = o.state;
     }
+    wrongTagFilter = (document.getElementById("fState")?.value === "wrong" && o.wrongTag)
+      ? String(o.wrongTag)
+      : "";
     if (typeof o.recite === "boolean") {
       reciteMode = o.recite;
       const b = document.getElementById("btnRecite");
@@ -1793,6 +1805,8 @@
     closeQuizSheet();
     closeJumpSheet();
     closeTutorSheet();
+    closeNoteSheet();
+    wrongTagFilter = "";
     document.body.classList.remove("in-pure-quiz");
     document.getElementById("viewQuizPure").style.display = "none";
     if (quizReturnTarget === "hub" && currentBank) {
@@ -2071,7 +2085,13 @@
       if (t !== "all" && t !== "single_all" && q.type !== t) return false;
       if (dedupMode && q.dup) return false;
       if (st === "todo" && progress.answers[q.id]) return false;
-      if (st === "wrong" && !progress.wrongSet[q.id]) return false;
+      if (st === "wrong") {
+        if (!progress.wrongSet[q.id]) return false;
+        if (wrongTagFilter) {
+          const tags = getQuestionWrongTags(q.id);
+          if (wrongTagFilter === "__untagged__" ? tags.length > 0 : !tags.includes(wrongTagFilter)) return false;
+        }
+      }
       if (st === "star" && !progress.stars[q.id]) return false;
       if (st === "warn" && !q.warn) return false;
       if (st === "nocue" && (q.cue || q.tip)) return false;
@@ -2158,6 +2178,7 @@
   }
 
   function resetFilters() {
+    wrongTagFilter = "";
     ["fDay", "fChap", "fType", "fState"].forEach((id) => {
       document.getElementById(id).value = "all";
     });
@@ -2354,26 +2375,61 @@
       `;
 
       const killerHtml = activeKiller ? renderKillerCard(q, activeKiller, !!unsavedDraft) : "";
-      const savedNoteHtml = q.tutorNote
-        ? `<div class="tutor-saved-note"><strong style="color:var(--primary)">📌 我的追问笔记</strong>\n${formatRichText(q.tutorNote)}</div>`
+      const isGuessed = !!(rec && rec.correct && rec.guessed);
+      const qTags = getQuestionWrongTags(q.id);
+      const guessPillHtml = (rec && rec.correct && !reciteMode)
+        ? `<button type="button" class="guess-pill ${isGuessed ? "on" : ""}" onclick="App.toggleGuessedWrong('${q.id}')">${isGuessed ? "✓ 蒙对 · 已收错题" : "🎲 蒙对·收错题"}</button>`
+        : "";
+
+      const customTags = Array.isArray(prefs.customWrongTags) ? prefs.customWrongTags : [];
+      const allTagChoices = [
+        ...(isGuessed || qTags.includes("蒙对") ? ["蒙对"] : []),
+        ...PRESET_WRONG_TAGS,
+        ...customTags,
+        ...qTags
+      ].filter((v, i, arr) => v && arr.indexOf(v) === i);
+
+      const wrongReasonBarHtml = ((isErr || isGuessed) && !reciteMode)
+        ? `<div class="wrong-reason-bar">
+            <span class="wr-label">🏷️ 错因</span>
+            <div class="wr-pills">
+              ${allTagChoices.map((tg) => `<button type="button" class="wr-pill ${qTags.includes(tg) ? "on" : ""}" onclick="App.toggleWrongTag('${q.id}', '${esc(tg).replace(/'/g, "\\'")}')">${esc(tg)}</button>`).join("")}
+              <button type="button" class="wr-pill add" onclick="App.addCustomWrongTag('${q.id}')">+ 自定义</button>
+            </div>
+          </div>`
+        : "";
+
+      const unifiedNote = getUnifiedQuestionNote(q);
+      const hasNote = !!(unifiedNote.text || unifiedNote.imgs.length);
+      const savedNoteHtml = hasNote
+        ? `<div class="my-note-card">
+            <div class="my-note-head">
+              <span class="my-note-title">📝 我的笔记</span>
+              <button type="button" class="my-note-edit-btn" onclick="App.openNoteSheet('${q.id}')">编辑</button>
+            </div>
+            ${unifiedNote.text ? `<div class="my-note-body">${formatRichText(unifiedNote.text)}</div>` : ""}
+            ${unifiedNote.imgs.length ? `<div class="my-note-imgs">${unifiedNote.imgs.map((src, idx) => `<img class="my-note-thumb" src="${src}" alt="笔记配图${idx + 1}" loading="lazy" onclick="App.openNoteImgLightbox('${q.id}', ${idx})" />`).join("")}</div>` : ""}
+          </div>`
         : "";
       const fcExistIdx = findExistingFlashcardIndex(q);
       const hasCard = fcExistIdx >= 0;
       const fcBtnTxt = hasCard ? "✓ 已在闪卡" : "⚡ 存为闪卡";
       const fcBtnCls = hasCard ? "ai-pill-btn saved" : "ai-pill-btn";
 
-      expHtml = `<div class="pure-explain ${isErr ? "is-err" : ""}">
-        <div class="${headCls}">${esc(headTxt)}</div>
+      expHtml = `<div class="pure-explain ${(isErr || isGuessed) ? "is-err" : ""}">
+        <div class="${headCls}"><span>${esc(headTxt)}</span>${guessPillHtml}</div>
         ${(q.type === "blank" || q.type === "short") ? `<div class="pure-exp-line"><span class="pure-exp-k">参考答案</span>${esc(ansDisplay)}</div>` : ""}
         ${legacyExpHtml}
         ${q.solImg ? `<div class="sol-img-wrap"><img class="sol-img" src="${esc(q.solImg)}" alt="原卷解答图" loading="lazy" onclick="App.openImgLightbox('${esc(q.solImg)}')" /></div>` : ""}
         ${q.warn && !activeKiller ? `<div class="warn-banner">${esc(q.warn)}</div>` : ""}
+        ${wrongReasonBarHtml}
         <div class="ai-exp-bar">
           <button class="ai-pill-btn ${activeKiller ? "" : "primary"}" id="btnSingleAI" ${loadingSingleAI ? "disabled" : ""} onclick="App.generateSingleAI('${q.id}')">
             ${loadingSingleAI ? "⏳ 正在写秒懂精讲..." : (activeKiller ? "↻ 换风格重讲" : "✨ AI 补精讲")}
           </button>
           <button class="ai-pill-btn accent" onclick="App.openTutorSheet('${q.id}')">💬 追问老师</button>
           <button class="${fcBtnCls}" onclick="App.saveQuestionToFlashcard('${q.id}')" title="将本题题眼与秒选一键加入闪卡">${fcBtnTxt}</button>
+          <button class="ai-pill-btn ${hasNote ? "saved" : ""}" onclick="App.openNoteSheet('${q.id}')">${hasNote ? "📝 编辑笔记" : "📝 记笔记"}</button>
           <select class="ai-style-sel" title="切换 AI 讲题风格" onchange="App.setTutorStyle(this.value)">${styleOptsHtml}</select>
         </div>
         <div id="killerCardSlot" data-qid="${esc(q.id)}">${killerHtml}</div>
@@ -2383,14 +2439,24 @@
 
     const typeTxt = q.typeLabel || Parser.TYPE_LABELS[q.type] || "题目";
     const metaRight = [reciteMode ? "背题模式" : "", q.warn ? "有争议提醒" : ""].filter(Boolean).join(" · ");
+    const curQTags = getQuestionWrongTags(q.id);
+    const wrongTagLabel = wrongTagFilter
+      ? (wrongTagFilter === "__untagged__" ? "未标记错因" : wrongTagFilter)
+      : (curQTags.length ? curQTags.slice(0, 2).join(" · ") : "");
     const prevChoiceTag = (wrongSessionMode && !revealed)
-      ? `<span class="wrong-prev-tag">错题重做${wrongPrevChoice[q.id] ? ` · 上次选 ${esc(wrongPrevChoice[q.id])}` : ""}</span>`
+      ? `<span class="wrong-prev-tag">${wrongTagLabel ? esc(wrongTagLabel) : "错题重做"}${wrongPrevChoice[q.id] ? ` · 上次选 ${esc(wrongPrevChoice[q.id])}` : ""}</span>`
       : "";
     const bankNameEl = document.getElementById("pureBankName");
     if (bankNameEl && currentBank) bankNameEl.textContent = currentBank.name || "";
 
     const isLastQ = curIdx === filtered.length - 1;
-    const remWrongCnt = wrongSessionMode ? Object.keys(progress.wrongSet || {}).length : 0;
+    const remWrongCnt = wrongSessionMode
+      ? Object.keys(progress.wrongSet || {}).filter((qid) => {
+          if (!wrongTagFilter) return true;
+          const tgs = getQuestionWrongTags(qid);
+          return wrongTagFilter === "__untagged__" ? tgs.length === 0 : tgs.includes(wrongTagFilter);
+        }).length
+      : 0;
     const nextBtnHtml = (isLastQ && wrongSessionMode && revealed && remWrongCnt > 0)
       ? `<button class="pure-nav-btn primary" onclick="App.redoWrongBook()">↺ 再刷剩余 ${remWrongCnt} 道错题</button>`
       : `<button class="pure-nav-btn primary" onclick="App.move(1)" ${isLastQ ? "disabled" : ""}>${isLastQ ? (wrongSessionMode && revealed && remWrongCnt === 0 ? "🎉 错题已清零" : "已到最后一题") : "下一题"}</button>`;
@@ -2441,6 +2507,7 @@
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
+      clearGuessedTagOnGraduate(q.id);
       if (wrongSessionMode) toast("✅ 答对了！已自动移出错题本", 1500);
     } else {
       progress.streak = 0;
@@ -2467,6 +2534,7 @@
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
+      clearGuessedTagOnGraduate(q.id);
       if (wrongSessionMode) toast("✅ 答对了！已自动移出错题本", 1500);
     } else {
       progress.streak = 0;
@@ -2500,6 +2568,7 @@
       Store.bumpTodayCount();
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
+      clearGuessedTagOnGraduate(q.id);
       await saveProg();
       toast(wrongSessionMode ? "✅ 全部填对！已移出错题本" : "✅ 全部填对！");
     } else {
@@ -2530,6 +2599,7 @@
     if (ok) {
       progress.streak = (progress.streak || 0) + 1;
       delete progress.wrongSet[q.id];
+      clearGuessedTagOnGraduate(q.id);
       if (wrongSessionMode) toast("✅ 已掌握，自动移出错题本！", 1500);
     } else {
       progress.streak = 0;
@@ -3104,11 +3174,243 @@
   async function saveTutorReplyToNote(msgIdx) {
     const m = tutorState.messages[msgIdx];
     const q = currentBank && currentBank.questions.find((x) => x.id === tutorState.qId);
-    if (!m || !q) return;
-    q.tutorNote = q.tutorNote ? (q.tutorNote + "\n---\n" + m.content) : m.content;
-    await Store.saveBank(currentBank);
+    if (!m || !q || !progress) return;
+    const existing = getUnifiedQuestionNote(q);
+    const nextText = existing.text ? (existing.text + "\n---\n" + m.content) : m.content;
+    progress.notes = progress.notes || {};
+    const rec = { text: nextText, ts: Date.now() };
+    if (existing.imgs.length) rec.imgs = existing.imgs.slice(0, 2);
+    progress.notes[q.id] = rec;
+    if (q.tutorNote) {
+      delete q.tutorNote;
+      await Store.saveBank(currentBank);
+    }
+    await saveProg();
     renderQuiz();
-    toast("📌 已存为本题追问笔记！");
+    toast("📝 已追加到「我的笔记」！");
+  }
+
+  // ========= v4.18：1A 错题归因 + G1 蒙对收错题 + 2A 个人文字/插图笔记 =========
+  function clearGuessedTagOnGraduate(qId) {
+    const cur = getQuestionWrongTags(qId);
+    if (cur.includes("蒙对")) {
+      setQuestionWrongTags(qId, cur.filter((x) => x !== "蒙对"));
+    }
+  }
+
+  function getQuestionWrongTags(qId) {
+    if (!progress) return [];
+    const arr = progress.wrongTags && Array.isArray(progress.wrongTags[qId]) ? progress.wrongTags[qId] : [];
+    return arr.filter(Boolean);
+  }
+
+  function setQuestionWrongTags(qId, tags) {
+    if (!progress) return;
+    progress.wrongTags = progress.wrongTags || {};
+    progress.wrongTagsMeta = progress.wrongTagsMeta || {};
+    const clean = [...new Set((tags || []).map((t) => String(t || "").trim()).filter(Boolean))];
+    const now = Date.now();
+    progress.wrongTagsMeta[qId] = { tags: clean, ts: now };
+    if (clean.length) progress.wrongTags[qId] = clean;
+    else delete progress.wrongTags[qId];
+  }
+
+  async function toggleWrongTag(qId, tag) {
+    if (!progress || !qId || !tag) return;
+    const cur = getQuestionWrongTags(qId);
+    const next = cur.includes(tag) ? cur.filter((x) => x !== tag) : [...cur, tag];
+    setQuestionWrongTags(qId, next);
+    await saveProg();
+    renderQuiz();
+    if (activeTabName === "wrong") renderWrong();
+  }
+
+  async function addCustomWrongTag(qId) {
+    if (!progress || !qId) return;
+    const raw = prompt("输入自定义错因标签（2~8 字，如：公式记反、单位换算）：", "");
+    if (raw == null) return;
+    const tag = raw.trim().slice(0, 10);
+    if (!tag) return;
+    prefs.customWrongTags = Array.isArray(prefs.customWrongTags) ? prefs.customWrongTags : [];
+    if (!PRESET_WRONG_TAGS.includes(tag) && tag !== "蒙对" && !prefs.customWrongTags.includes(tag)) {
+      prefs.customWrongTags.push(tag);
+      if (prefs.customWrongTags.length > 12) prefs.customWrongTags = prefs.customWrongTags.slice(-12);
+      Store.savePrefs(prefs);
+    }
+    const cur = getQuestionWrongTags(qId);
+    if (!cur.includes(tag)) setQuestionWrongTags(qId, [...cur, tag]);
+    await saveProg();
+    renderQuiz();
+    if (activeTabName === "wrong") renderWrong();
+    toast(`🏷️ 已标记错因「${tag}」`, 1400);
+  }
+
+  async function toggleGuessedWrong(qId) {
+    if (!progress || !qId) return;
+    const rec = progress.answers && progress.answers[qId];
+    if (!rec || !rec.correct) return;
+    const nextGuessed = !rec.guessed;
+    rec.guessed = nextGuessed;
+    rec.ts = Date.now();
+    const curTags = getQuestionWrongTags(qId);
+    if (nextGuessed) {
+      progress.wrongSet[qId] = true;
+      if (!curTags.includes("蒙对")) setQuestionWrongTags(qId, ["蒙对", ...curTags]);
+      toast("🎲 已标为「蒙对」并收入错题本", 1600);
+    } else {
+      delete progress.wrongSet[qId];
+      if (curTags.includes("蒙对")) setQuestionWrongTags(qId, curTags.filter((x) => x !== "蒙对"));
+      toast("已取消蒙对标记，移出错题本", 1500);
+    }
+    await saveProg();
+    updateBankToolbar();
+    renderQuiz();
+    if (activeTabName === "wrong") renderWrong();
+  }
+
+  function getUnifiedQuestionNote(q) {
+    if (!q) return { text: "", imgs: [] };
+    const rec = progress && progress.notes && progress.notes[q.id];
+    const text = (rec && typeof rec.text === "string")
+      ? rec.text.trim()
+      : String(q.tutorNote || "").trim();
+    const imgs = (rec && Array.isArray(rec.imgs)) ? rec.imgs.filter(Boolean).slice(0, 2) : [];
+    return { text, imgs };
+  }
+
+  function openNoteSheet(qId) {
+    const q = currentBank && currentBank.questions.find((x) => x.id === qId);
+    if (!q) return;
+    const u = getUnifiedQuestionNote(q);
+    noteSheetState = { qId, imgs: [...u.imgs] };
+    const ta = document.getElementById("noteSheetText");
+    if (ta) ta.value = u.text;
+    const sub = document.getElementById("noteSheetSub");
+    if (sub) sub.textContent = `Q${q.num || ""} · 文字自动云同步 · 图片压缩存本机`;
+    const clrBtn = document.getElementById("btnClearNote");
+    if (clrBtn) clrBtn.style.display = (u.text || u.imgs.length) ? "" : "none";
+    renderNoteSheetImgs();
+    document.getElementById("sheetNote")?.classList.add("open");
+    if (ta && !u.text) setTimeout(() => ta.focus(), 80);
+  }
+
+  function closeNoteSheet() {
+    document.getElementById("sheetNote")?.classList.remove("open");
+    noteSheetState = { qId: null, imgs: [] };
+  }
+
+  function renderNoteSheetImgs() {
+    const host = document.getElementById("noteSheetImgs");
+    const cntEl = document.getElementById("noteImgCount");
+    if (!host) return;
+    const imgs = noteSheetState.imgs || [];
+    if (cntEl) cntEl.textContent = `${imgs.length} / 2`;
+    let html = imgs.map((src, i) => `
+      <div class="note-sheet-thumb-wrap">
+        <img src="${src}" alt="配图${i + 1}" onclick="App.openImgLightbox('${src}')" />
+        <button type="button" class="note-sheet-del" onclick="App.removeNoteSheetImg(${i})" aria-label="删除图片">✕</button>
+      </div>
+    `).join("");
+    if (imgs.length < 2) {
+      html += `<button type="button" class="note-sheet-add-img" onclick="document.getElementById('noteImgInput').click()">
+        <span style="font-size:1.35rem;line-height:1">＋</span>
+        <span>插图</span>
+      </button>`;
+    }
+    host.innerHTML = html;
+  }
+
+  function compressImageToDataUrl(file, maxSide, quality) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("读取图片失败"));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error("图片格式不支持"));
+        img.onload = () => {
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (!w || !h) return reject(new Error("无效图片尺寸"));
+          if (w > maxSide || h > maxSide) {
+            const ratio = Math.min(maxSide / w, maxSide / h);
+            w = Math.max(1, Math.round(w * ratio));
+            h = Math.max(1, Math.round(h * ratio));
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleNoteImagePick(file) {
+    if (!noteSheetState.qId || !file) return;
+    if ((noteSheetState.imgs || []).length >= 2) {
+      toast("每题最多添加 2 张配图哦");
+      return;
+    }
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 800, 0.72);
+      noteSheetState.imgs.push(dataUrl);
+      renderNoteSheetImgs();
+      const kb = Math.round((dataUrl.length * 0.75) / 1024);
+      toast(`🖼️ 已压缩插图（约 ${kb}KB）`, 1400);
+    } catch (e) {
+      toast("❌ 插图失败：" + e.message);
+    }
+  }
+
+  function removeNoteSheetImg(idx) {
+    if (!Array.isArray(noteSheetState.imgs)) return;
+    noteSheetState.imgs.splice(idx, 1);
+    renderNoteSheetImgs();
+  }
+
+  async function saveNoteSheet() {
+    const qId = noteSheetState.qId;
+    const q = currentBank && currentBank.questions.find((x) => x.id === qId);
+    if (!q || !progress) return;
+    const text = (document.getElementById("noteSheetText")?.value || "").trim();
+    const imgs = (noteSheetState.imgs || []).slice(0, 2);
+    progress.notes = progress.notes || {};
+    if (!text && !imgs.length) {
+      progress.notes[qId] = { text: "", ts: Date.now(), cleared: true };
+    } else {
+      const rec = { text, ts: Date.now() };
+      if (imgs.length) rec.imgs = imgs;
+      progress.notes[qId] = rec;
+    }
+    if (q.tutorNote) {
+      delete q.tutorNote;
+      await Store.saveBank(currentBank);
+    }
+    await saveProg();
+    closeNoteSheet();
+    renderQuiz();
+    toast(text || imgs.length ? "📝 笔记已保存！" : "已清空本题笔记", 1500);
+  }
+
+  async function clearNoteSheet() {
+    const ta = document.getElementById("noteSheetText");
+    if (ta) ta.value = "";
+    noteSheetState.imgs = [];
+    renderNoteSheetImgs();
+    await saveNoteSheet();
+  }
+
+  function openNoteImgLightbox(qId, idx) {
+    const q = currentBank && currentBank.questions.find((x) => x.id === qId);
+    if (!q) return;
+    const u = getUnifiedQuestionNote(q);
+    if (u.imgs[idx]) openImgLightbox(u.imgs[idx]);
   }
 
   function copyTutorReply(msgIdx) {
@@ -3434,6 +3736,39 @@
       <div class="stat-box"><div class="stat-num">${Object.keys(progress.fcKnown || {}).length} / ${fcs.length}</div><div class="stat-lbl">闪卡已掌握</div></div>
     `;
 
+    // v4.18 错因归因统计卡（点击即按错因精准重刷）
+    const wrCard = document.getElementById("wrongReasonCard");
+    const wrPills = document.getElementById("wrongReasonPills");
+    if (wrCard && wrPills) {
+      const validWrongIds = Object.keys(progress.wrongSet || {}).filter((qid) => qs.some((q) => q.id === qid));
+      if (validWrongIds.length > 0) {
+        const tagCount = {};
+        let untagged = 0;
+        validWrongIds.forEach((qid) => {
+          const tgs = getQuestionWrongTags(qid);
+          if (!tgs.length) untagged++;
+          else tgs.forEach((t) => { tagCount[t] = (tagCount[t] || 0) + 1; });
+        });
+        const sortedTags = Object.entries(tagCount).sort((a, b) => {
+          if (a[0] === "蒙对") return -1;
+          if (b[0] === "蒙对") return 1;
+          return b[1] - a[1];
+        });
+        const chipsHtml = [
+          `<button type="button" class="wr-filter-chip" onclick="App.jumpWrongByTag('')">全部错题 <span class="wr-filter-cnt">${validWrongIds.length}</span></button>`,
+          ...sortedTags.map(([tg, cnt]) => {
+            const isG = tg === "蒙对";
+            return `<button type="button" class="wr-filter-chip ${isG ? "is-guess" : ""}" onclick="App.jumpWrongByTag('${esc(tg).replace(/'/g, "\\'")}')">${isG ? "🎲 " : ""}${esc(tg)} <span class="wr-filter-cnt">${cnt}</span></button>`;
+          }),
+          ...(untagged > 0 ? [`<button type="button" class="wr-filter-chip" onclick="App.jumpWrongByTag('__untagged__')">未标错因 <span class="wr-filter-cnt">${untagged}</span></button>`] : [])
+        ].join("");
+        wrPills.innerHTML = chipsHtml;
+        wrCard.style.display = "";
+      } else {
+        wrCard.style.display = "none";
+      }
+    }
+
     const chaps = [...new Set(qs.map((q) => q.chapter))];
     document.getElementById("chapStats").innerHTML = chaps.map((c) => {
       const list = qs.filter((q) => q.chapter === c);
@@ -3465,6 +3800,10 @@
     enterPureQuiz({ state: "wrong" });
   }
 
+  function jumpWrongByTag(tag) {
+    enterPureQuiz({ state: "wrong", wrongTag: tag || "" });
+  }
+
   async function resetProgress() {
     if (!confirm("确定清空本题库的刷题和错题记录重新开始吗？")) return;
     const now = Date.now();
@@ -3472,6 +3811,9 @@
       bankId: currentBank.id,
       answers: {},
       wrongSet: {},
+      wrongTags: {},
+      wrongTagsMeta: {},
+      notes: progress && progress.notes ? progress.notes : {},
       stars: {},
       starsMeta: {},
       fcKnown: {},
@@ -4834,9 +5176,11 @@ D. 芽孢
     generateSingleAI, setTutorStyle, saveKillerToQuestion, saveKillerFlashcard, saveQuestionToFlashcard, toggleFastSingleAI,
     runVariantTest, pickVariantOpt, closeVariantTest,
     openTutorSheet, closeTutorSheet, clearTutorChat, sendTutorMsg, saveTutorReplyToNote, copyTutorReply,
+    toggleWrongTag, addCustomWrongTag, toggleGuessedWrong,
+    openNoteSheet, closeNoteSheet, handleNoteImagePick, removeNoteSheetImg, saveNoteSheet, clearNoteSheet, openNoteImgLightbox,
     redoOne, move, goIdx, toggleJump, openJumpSheet, closeJumpSheet, setJumpFilter, toggleStar, copyAskAI,
     toggleFcTodo, renderFlashcard, flipFc, moveFc, markFc, addManualFlashcard,
-    rebuildBasicPlanDays, openDay, jumpWrongQuiz, resetProgress,
+    rebuildBasicPlanDays, openDay, jumpWrongQuiz, jumpWrongByTag, resetProgress,
     exportCurrentHTML, exportCurrentJSON,
     openImportModal, closeModal, switchImportMode, handleFileSelect, handlePasteParse, fillSamplePaste,
     runAIExtractFromPending, copyExtractRelayFromPending, confirmImport, toggleMobileDrawer,

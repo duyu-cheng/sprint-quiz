@@ -1917,6 +1917,11 @@ body.in-pure-quiz .topbar {
 }
 .pure-explain.is-err { border-left-color: var(--err); }
 .pure-exp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
   font-size: 0.92rem;
   font-weight: 800;
   margin-bottom: 6px;
@@ -1924,6 +1929,256 @@ body.in-pure-quiz .topbar {
 }
 .pure-exp-head.ok { color: var(--ok); }
 .pure-exp-head.err { color: var(--err); }
+
+/* v4.18 G1：答对行右侧「🎲 蒙对·收错题」轻巧胶囊 */
+.guess-pill {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: border-color 0.14s, background 0.14s, color 0.14s;
+}
+.guess-pill:hover { border-color: var(--accent); color: var(--accent); }
+.guess-pill.on {
+  background: var(--accent-soft);
+  border-color: rgba(184, 107, 39, 0.45);
+  color: var(--accent);
+}
+
+/* v4.18 1A：极简单行横向错因归因胶囊条（仅答错或标蒙对时出现） */
+.wrong-reason-bar {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed var(--border);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.wr-label {
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.wr-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 1px 0;
+  flex: 1;
+  min-width: 0;
+}
+.wr-pills::-webkit-scrollbar { display: none; }
+.wr-pill {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+.wr-pill:hover { border-color: var(--accent); color: var(--accent); }
+.wr-pill.on {
+  background: var(--accent-soft);
+  border-color: rgba(184, 107, 39, 0.5);
+  color: var(--accent);
+}
+.wr-pill.add {
+  border-style: dashed;
+  color: var(--primary);
+}
+
+/* v4.18 2A：统一「📝 我的笔记」展示卡与编辑抽屉 */
+.my-note-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.my-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.my-note-title {
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: var(--primary);
+}
+.my-note-edit-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.my-note-edit-btn:hover { color: var(--primary); background: var(--surface); }
+.my-note-body {
+  font-size: 0.85rem;
+  line-height: 1.58;
+  color: var(--text);
+  white-space: pre-line;
+  word-break: break-word;
+}
+.my-note-imgs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.my-note-thumb {
+  width: 96px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #fff;
+  cursor: zoom-in;
+}
+.note-sheet-textarea {
+  width: 100%;
+  min-height: 112px;
+  resize: vertical;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 13px;
+  padding: 11px 13px;
+  font-family: inherit;
+  font-size: 0.92rem;
+  line-height: 1.58;
+  outline: none;
+}
+.note-sheet-textarea:focus {
+  border-color: var(--primary);
+  background: var(--surface);
+}
+.note-sheet-imgs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.note-sheet-thumb-wrap {
+  position: relative;
+  width: 82px;
+  height: 82px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.note-sheet-thumb-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.note-sheet-del {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(24, 22, 18, 0.72);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.note-sheet-add-img {
+  width: 82px;
+  height: 82px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--border);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.note-sheet-add-img:hover { border-color: var(--primary); color: var(--primary); }
+.note-sheet-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+/* 错题本顶部：错因归因筛选芯片组 */
+.wr-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wr-filter-chip {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: border-color 0.14s, background 0.14s;
+}
+.wr-filter-chip:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+.wr-filter-chip.is-guess {
+  background: var(--accent-soft);
+  border-color: rgba(184, 107, 39, 0.35);
+  color: var(--accent);
+}
+.wr-filter-cnt {
+  font-size: 0.74rem;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.wr-filter-chip.is-guess .wr-filter-cnt {
+  color: var(--accent);
+}
 .pure-exp-line {
   font-size: 0.9rem;
   line-height: 1.6;

@@ -10,9 +10,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="暖灯" />
   <link rel="manifest" href="manifest.webmanifest" />
-  <link rel="icon" type="image/png" href="icons/favicon.png?v=4.17" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png?v=4.17" />
-  <link rel="stylesheet" href="css/styles.css?v=4.17" />
+  <link rel="icon" type="image/png" href="icons/favicon.png?v=4.18" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png?v=4.18" />
+  <link rel="stylesheet" href="css/styles.css?v=4.18" />
 </head>
 <body>
 
@@ -54,7 +54,7 @@
               </button>
             </div>
             <div class="welcome-mascot" aria-hidden="true">
-              <img src="icons/icon-192.png?v=4.17" alt="暖灯" class="welcome-owl-img" />
+              <img src="icons/icon-192.png?v=4.18" alt="暖灯" class="welcome-owl-img" />
             </div>
           </section>
 
@@ -186,7 +186,7 @@
             </button>
             <button class="me-row" onclick="App.checkAppUpdate(true)">
               <span class="me-row-l"><strong>检查更新</strong><small id="meUpdateSub">支持自动热更新，无需重装 App，题库永不丢失</small></span>
-              <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.17</span> ›</span>
+              <span class="me-row-r"><span class="me-val" id="meVersionVal">v4.18</span> ›</span>
             </button>
           </section>
 
@@ -208,13 +208,13 @@
         </div>
       </div>
 
-      <div class="me-footer-note" id="meFooterNote">暖灯 v4.17 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
+      <div class="me-footer-note" id="meFooterNote">暖灯 v4.18 · 护眼刷题与 AI 精讲 · 数据仅存本机</div>
     </main>
 
     <!-- 底部固定 4-Tab 原生导航栏（平板横屏 ≥900px 自动转为左侧独立 HD 导航栏） -->
     <nav class="app-bottom-nav" id="appBottomNav" aria-label="主导航">
       <div class="rail-brand" onclick="App.switchMainTab('home')" title="暖灯">
-        <img src="icons/icon-192.png?v=4.17" alt="暖灯" class="rail-brand-owl" />
+        <img src="icons/icon-192.png?v=4.18" alt="暖灯" class="rail-brand-owl" />
         <span class="rail-brand-name">暖灯</span>
       </div>
       <div class="bnav-items">
@@ -315,6 +315,13 @@
     <!-- 2.4 错题统计雷达 -->
     <section id="hubViewWrong" style="display:none">
       <div class="stats-grid" id="statsGrid"></div>
+      <div class="card wrong-reason-card" id="wrongReasonCard" style="margin-bottom:14px;display:none">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
+          <strong>🏷️ 错因归因 · 点击按错因精准重刷</strong>
+          <span style="font-size:0.75rem;color:var(--muted)" id="wrongReasonHint">考前专清高频错因与蒙对题</span>
+        </div>
+        <div class="wr-filter-pills" id="wrongReasonPills"></div>
+      </div>
       <div class="card" style="margin-bottom:16px">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px">
           <strong>各章节掌握雷达</strong>
@@ -891,6 +898,35 @@
     </div>
   </div>
 
+  <!-- 底部抽屉 B3：题目个人笔记（文字实时云同步 + 最多 2 张前端自动压缩插图） -->
+  <div class="sheet-backdrop" id="sheetNote" onclick="if(event.target===this)App.closeNoteSheet()">
+    <div class="sheet-panel">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <div style="min-width:0;padding-right:8px">
+          <strong>📝 我的笔记</strong>
+          <div id="noteSheetSub" style="font-size:0.75rem;color:var(--muted);margin-top:2px">文字自动同步云端 · 图片压缩存本机</div>
+        </div>
+        <button class="modal-close" onclick="App.closeNoteSheet()">✕</button>
+      </div>
+      <div class="sheet-body">
+        <textarea class="note-sheet-textarea" id="noteSheetText" rows="5" placeholder="记下你的秒记口诀、易错对比、老师 PPT 补充要点..."></textarea>
+        <div>
+          <div class="sheet-label" style="display:flex;justify-content:space-between;align-items:center">
+            <span>配图笔记（最多 2 张，自动压缩防卡顿）</span>
+            <span id="noteImgCount" style="font-weight:600">0 / 2</span>
+          </div>
+          <div class="note-sheet-imgs" id="noteSheetImgs"></div>
+          <input type="file" id="noteImgInput" accept="image/*" style="display:none" onchange="if(this.files&&this.files[0])App.handleNoteImagePick(this.files[0]);this.value='';" />
+        </div>
+        <div class="note-sheet-foot">
+          <button type="button" class="btn sm" id="btnClearNote" onclick="App.clearNoteSheet()">清空</button>
+          <button type="button" class="btn primary" style="flex:1;justify-content:center" onclick="App.saveNoteSheet()">💾 保存笔记</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 底部抽屉 C：公共题库中心（题库方案 1：按需一键领取，不强塞无关科目） -->
   <div class="sheet-backdrop" id="sheetPublicBanks" onclick="if(event.target===this)App.closeSheet('sheetPublicBanks')">
     <div class="sheet-panel" style="max-height:82vh;display:flex;flex-direction:column">
@@ -997,11 +1033,11 @@
   <div class="toast" id="toast"></div>
 
   <!-- 应用核心模块（导题解析库 vendor/* 改为按需懒加载，首屏瘦身 80%+） -->
-  <script src="js/store.js?v=4.17"></script>
-  <script src="js/parser.js?v=4.17"></script>
-  <script src="js/ai.js?v=4.17"></script>
-  <script src="js/exporter.js?v=4.17"></script>
-  <script src="js/sync.js?v=4.17"></script>
-  <script src="js/app.js?v=4.17"></script>
+  <script src="js/store.js?v=4.18"></script>
+  <script src="js/parser.js?v=4.18"></script>
+  <script src="js/ai.js?v=4.18"></script>
+  <script src="js/exporter.js?v=4.18"></script>
+  <script src="js/sync.js?v=4.18"></script>
+  <script src="js/app.js?v=4.18"></script>
 </body>
 </html>

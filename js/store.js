@@ -342,6 +342,9 @@
       bankId,
       answers: {},
       wrongSet: {},
+      wrongTags: {},
+      wrongTagsMeta: {},
+      notes: {},
       stars: {},
       starsMeta: {},
       fcKnown: {},
@@ -398,21 +401,73 @@
       answers[qid] = winner;
     }
 
-    // 错题本与胜出答案对齐
+    // 错题本与胜出答案对齐（支持 G1 蒙对标错：win.guessed === true 保留在错题本）
     const wrongSet = {};
     const aWrong = a.wrongSet || {};
     const bWrong = b.wrongSet || {};
     for (const qid of new Set([...Object.keys(aWrong), ...Object.keys(bWrong), ...Object.keys(answers)])) {
       const win = answers[qid];
       if (win) {
-        if (win.correct === false) {
+        if (win.correct === false || win.guessed === true) {
           wrongSet[qid] = true;
         }
-        // win.correct === true 则自动移出错题本
+        // win.correct === true 且非蒙对，则自动移出错题本
       } else if (aWrong[qid] || bWrong[qid]) {
         if (!(resetAt > 0 && !(aWrong[qid] && bWrong[qid]))) {
           wrongSet[qid] = true;
         }
+      }
+    }
+
+    // 错因标签双向合并（按每题时间戳取最新）
+    const wrongTags = {};
+    const wrongTagsMeta = {};
+    const aWTM = a.wrongTagsMeta || {};
+    const bWTM = b.wrongTagsMeta || {};
+    const aWT = a.wrongTags || {};
+    const bWT = b.wrongTags || {};
+    for (const qid of new Set([...Object.keys(aWT), ...Object.keys(bWT), ...Object.keys(aWTM), ...Object.keys(bWTM)])) {
+      const ma = aWTM[qid] || (Array.isArray(aWT[qid]) && aWT[qid].length ? { tags: aWT[qid], ts: 1 } : null);
+      const mb = bWTM[qid] || (Array.isArray(bWT[qid]) && bWT[qid].length ? { tags: bWT[qid], ts: 1 } : null);
+      let win = null;
+      if (ma && !mb) win = ma;
+      else if (!ma && mb) win = mb;
+      else if (ma && mb) win = (Number(mb.ts) || 0) > (Number(ma.ts) || 0) ? mb : ma;
+      if (win) {
+        const cleanTags = Array.isArray(win.tags)
+          ? [...new Set(win.tags.map((x) => String(x || "").trim()).filter(Boolean))]
+          : [];
+        wrongTagsMeta[qid] = { tags: cleanTags, ts: Number(win.ts) || 1 };
+        if (cleanTags.length) wrongTags[qid] = cleanTags;
+      }
+    }
+
+    // 个人笔记双向合并（文字按时间戳同步；本地压缩插图不因云端精简载荷丢失）
+    const notes = {};
+    const aN = a.notes || {};
+    const bN = b.notes || {};
+    for (const qid of new Set([...Object.keys(aN), ...Object.keys(bN)])) {
+      const na = aN[qid];
+      const nb = bN[qid];
+      let win = null;
+      if (na && !nb) win = na;
+      else if (!na && nb) win = nb;
+      else if (na && nb) win = (Number(nb.ts) || 0) > (Number(na.ts) || 0) ? nb : na;
+      if (!win) continue;
+      const text = String(win.text || "");
+      // 图片优先取胜出方；若胜出方来自云端（未携带 imgs）且另一方本地有图且未清空，则保留本地图
+      let imgs = Array.isArray(win.imgs) ? win.imgs.filter((u) => typeof u === "string" && u) : null;
+      if (imgs === null) {
+        const other = win === na ? nb : na;
+        const otherImgs = (other && Array.isArray(other.imgs)) ? other.imgs.filter((u) => typeof u === "string" && u) : [];
+        imgs = (win.cleared === true) ? [] : otherImgs;
+      }
+      const ts = Number(win.ts) || 1;
+      if (text.trim() || imgs.length || win.cleared === true) {
+        const rec = { text, ts };
+        if (imgs.length) rec.imgs = imgs.slice(0, 2);
+        if (win.cleared === true && !text.trim() && !imgs.length) rec.cleared = true;
+        notes[qid] = rec;
       }
     }
 
@@ -466,6 +521,9 @@
       bankId,
       answers,
       wrongSet,
+      wrongTags,
+      wrongTagsMeta,
+      notes,
       stars,
       starsMeta,
       fcKnown,
@@ -716,21 +774,8 @@
         await txStore(STORE_PROGRESS, "readwrite", (s) => s.put(p));
       } else {
         const cur = await getProgress(p.bankId);
-        const mergedAnswers = Object.assign({}, cur.answers || {}, p.answers || {});
-        const mergedWrong = Object.assign({}, cur.wrongSet || {}, p.wrongSet || {});
-        for (const qid of Object.keys(p.answers || {})) {
-          if (p.answers[qid] && p.answers[qid].correct && !(p.wrongSet && p.wrongSet[qid])) {
-            delete mergedWrong[qid];
-          }
-        }
-        const merged = {
-          bankId: p.bankId,
-          answers: mergedAnswers,
-          wrongSet: mergedWrong,
-          stars: Object.assign({}, cur.stars || {}, p.stars || {}),
-          fcKnown: Object.assign({}, cur.fcKnown || {}, p.fcKnown || {}),
-          streak: Math.max(Number(cur.streak) || 0, Number(p.streak) || 0)
-        };
+        const merged = mergeProgressObjects(cur, p);
+        merged.bankId = p.bankId;
         await txStore(STORE_PROGRESS, "readwrite", (s) => s.put(merged));
       }
       progressRestored++;

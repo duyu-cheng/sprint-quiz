@@ -188,6 +188,26 @@
     await Promise.all(runners);
   }
 
+  function stripProgressImagesForCloud(byBank) {
+    const out = {};
+    for (const [bankId, prog] of Object.entries(byBank || {})) {
+      if (!prog || typeof prog !== "object") continue;
+      const copy = Object.assign({}, prog);
+      if (prog.notes && typeof prog.notes === "object") {
+        const lightNotes = {};
+        for (const [qid, n] of Object.entries(prog.notes)) {
+          if (!n || typeof n !== "object") continue;
+          const entry = { text: String(n.text || ""), ts: Number(n.ts) || 1 };
+          if (n.cleared === true && !entry.text.trim()) entry.cleared = true;
+          if (entry.text.trim() || entry.cleared) lightNotes[qid] = entry;
+        }
+        copy.notes = lightNotes;
+      }
+      out[bankId] = copy;
+    }
+    return out;
+  }
+
   /**
    * 合并进度层（0.3s 优先完成并即时刷新页面，不必等大题库传完）
    */
@@ -242,6 +262,13 @@
       mergedPrefs.tutorStyle = remotePrefs.tutorStyle;
       localChanged = true;
     }
+    if (Array.isArray(remotePrefs.customWrongTags) && remotePrefs.customWrongTags.length) {
+      const mergedCustom = [...new Set([...(Array.isArray(mergedPrefs.customWrongTags) ? mergedPrefs.customWrongTags : []), ...remotePrefs.customWrongTags])].slice(0, 12);
+      if (JSON.stringify(mergedCustom) !== JSON.stringify(mergedPrefs.customWrongTags || [])) {
+        mergedPrefs.customWrongTags = mergedCustom;
+        localChanged = true;
+      }
+    }
     Store.savePrefs(mergedPrefs);
 
     const mergedDelOfficial = new Set([
@@ -253,11 +280,12 @@
     Store.saveDeletedOfficialSet(mergedDelOfficial);
 
     const finalProgressPayload = {
-      byBank: mergedByBank,
+      byBank: stripProgressImagesForCloud(mergedByBank),
       dailyStats: mergedDaily || null,
       prefs: {
         examDate: mergedPrefs.examDate || "",
-        tutorStyle: mergedPrefs.tutorStyle || ""
+        tutorStyle: mergedPrefs.tutorStyle || "",
+        customWrongTags: Array.isArray(mergedPrefs.customWrongTags) ? mergedPrefs.customWrongTags : []
       },
       deletedOfficial: [...mergedDelOfficial]
     };

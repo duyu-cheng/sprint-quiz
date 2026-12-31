@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.17",
-  "webVersionCode": 57,
+  "webVersion": "4.18",
+  "webVersionCode": 58,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://api.nuandeng.top/ota/downloads/%E6%9A%96%E7%81%AF-%E5%AE%89%E5%8D%93%E7%89%88.apk",
-  "changelog": "1. 根治苹果/全端 AI 加工卡在 8%：闪卡与路线自动优先快模型、精简超时防干等、每秒心跳计时与进度推进、明文报错不再静默吞错；\n2. 苹果端丝滑度专项优化：移除滚动毛玻璃掉帧源并全局消除点按延迟；\n3. 手机首页升级为全屏自适应铺满，保留大方舒展卡片比例，告别挤一坨与底部留白空洞。",
+  "changelog": "1. 新增「🎲 蒙对·收错题」：答对时可一键标为蒙对收入错题本并自动打标，云同步防误清，下次独立答对自动毕业；\n2. 新增「🏷️ 错题归因」：答错/蒙对时支持 1 秒点选高频错因或自定义标签，错题本支持按错因精准筛刷；\n3. 升级「📝 我的笔记」：支持每题手写多行文字笔记（双向云同步）+ 最多 2 张自动压缩插图（点图灯箱放大）。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "14a8d9e2b25a91944f9ce766fcc81c63ce540e7923c419bbcfc51952b659c37b",
-      "size": 56629
+      "sha256": "1fb10e8f3fa165adf4ef8872a50c2a6f667471bb7d112bf8b7e4e3e5bc88869d",
+      "size": 58924
     },
     {
       "path": "manifest.webmanifest",
@@ -19,13 +19,13 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "b019d9fb6decdebbafb9581664da2c7ce4254268f6f5d16ccc9d10728202aca5",
-      "size": 88625
+      "sha256": "a92369c16ca1eeeefb5d6ca7ed30a86d44908b071cc453e2dcc8a49390861454",
+      "size": 94112
     },
     {
       "path": "js/store.js",
-      "sha256": "99a407af057e10c93cde9a026b47c7ed2af6855390f33f2e4f99783ef5b2bf7b",
-      "size": 31244
+      "sha256": "c8a1748d9a095e67f6f9ca484b2d9983871e6b69dd9b732efca1fd521d977cdd",
+      "size": 33313
     },
     {
       "path": "js/parser.js",
@@ -44,13 +44,13 @@
     },
     {
       "path": "js/sync.js",
-      "sha256": "f34cde7ed0f452481e2bf666933b79a6d6e5afaa36a39fe63b6d79d1f138102c",
-      "size": 17649
+      "sha256": "d6192288bdef7e4e96af4aaccbd4eab9e3eae26cfe8b00c14632b69a21160e9a",
+      "size": 19009
     },
     {
       "path": "js/app.js",
-      "sha256": "becb0769d1c32c6013989c5b7f7786c55d302cf6859b2fdce9924b7c9ff8d4e8",
-      "size": 211862
+      "sha256": "2d41327c04e76da20453f6869cc9864da26b4f21331ce5fd5194aef11a32b00b",
+      "size": 227006
     },
     {
       "path": "banks/manifest.json",
