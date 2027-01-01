@@ -1,16 +1,16 @@
 {
-  "webVersion": "4.23",
-  "webVersionCode": 63,
+  "webVersion": "4.24",
+  "webVersionCode": 64,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://nuandeng.top/apk",
-  "changelog": "① 8 位 AI 兑换码全功能统一降为「1 点/次」：大题库批量加工默认提速至 15 题/批且每批仅扣 1 点（1,200 题满血加工直降 60%，仅约 82 点），单题 4 格精讲继续走高质千问 qwen-plus 仅扣 1 点；② 同步升级期末能量码至 500 点、学期畅刷码至 1,500 点。",
+  "changelog": "① 错题本刷题页顶部新增「错因快筛条」（全部错题 / 蒙对 / 概念混淆 / 没背熟 / 粗心看漏等），点一下原地切换只刷对应错因，考前跳过粗心题专攻硬骨头；② 错题本每道题干上方新增醒目「上次错因 + 曾误选」踩坑提醒条（作答前后始终可见）；③ AI 补精讲与问 AI 老师自动读取你的错因标签，按你的薄弱点精准拆解。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "35417514ca321b6659c0dccfeed13c9bf95c34571046b83eb0707d9b91f8e0fa",
-      "size": 61809
+      "sha256": "bd64385ed56ba7f7f0b5d441488d991107e405b997e586f7ba09d21773c367fb",
+      "size": 61924
     },
     {
       "path": "manifest.webmanifest",
@@ -19,8 +19,8 @@
     },
     {
       "path": "css/styles.css",
-      "sha256": "4741be68341d48185a8f83d41111974795340516ec5f78129f08d6542cb40a6d",
-      "size": 98506
+      "sha256": "d7cfc36d9e9bd2e802558beb086961a2bc54517dc2739b5cdda225e501725509",
+      "size": 100841
     },
     {
       "path": "js/store.js",
@@ -34,8 +34,8 @@
     },
     {
       "path": "js/ai.js",
-      "sha256": "2e0895c5c026dd59baf8ecb1b03699d1eea95ba3db52008bb575a1a2a15ccb8e",
-      "size": 57222
+      "sha256": "ef9189a55d6c1ed9a3ed495da8226bd6e1ee3f772fe15beb5a5bddd4695136d1",
+      "size": 57581
     },
     {
       "path": "js/exporter.js",
@@ -49,8 +49,8 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "17f55de5501b60bb81d5965c59a25679d8ba825bbe59e3d9a075a59c5acd4217",
-      "size": 246452
+      "sha256": "e68f1ec91fc2e2e8e2ad8c5eb7d2d57b2f3fc9757883b56afe5322ce06f42251",
+      "size": 250134
     },
     {
       "path": "banks/manifest.json",

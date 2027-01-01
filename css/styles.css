@@ -4491,3 +4491,119 @@ body.in-pure-quiz .sub-topbar {
 .redeem-rules-list li strong {
   color: var(--text);
 }
+
+/* ========= v4.24：错题本内错因快筛条 + 题面醒目踩坑提醒条 ========= */
+.wrong-tag-bar {
+  width: 100%;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.wtb-inner {
+  max-width: 740px;
+  margin: 0 auto;
+  padding: 7px 16px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.wtb-inner::-webkit-scrollbar {
+  display: none;
+}
+@media (min-width: 900px) {
+  .wtb-inner {
+    max-width: 1220px;
+    padding: 8px 28px;
+  }
+}
+.wtb-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+.wtb-pill span {
+  font-size: 0.72rem;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+}
+.wtb-pill.is-guess {
+  border-color: rgba(200, 122, 43, 0.35);
+  color: var(--accent);
+}
+.wtb-pill.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.wtb-pill.active span {
+  opacity: 0.92;
+}
+.wtb-pill.is-guess.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.wrong-recall-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  margin-bottom: 12px;
+  border-radius: 11px;
+  background: var(--accent-soft, rgba(200, 122, 43, 0.1));
+  border: 1px solid rgba(200, 122, 43, 0.28);
+  font-size: 0.8rem;
+}
+.wrs-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.wrs-ico {
+  font-size: 0.86rem;
+  line-height: 1;
+}
+.wrs-lbl {
+  font-weight: 700;
+  color: var(--accent);
+}
+.wrs-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid rgba(200, 122, 43, 0.32);
+  color: var(--text);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.wrs-tag.is-guess {
+  color: var(--accent);
+}
+.wrs-prev {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}

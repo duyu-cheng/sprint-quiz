@@ -978,7 +978,7 @@
     }
   };
 
-  function formatQuestionContext(q, bankName, userChoice) {
+  function formatQuestionContext(q, bankName, userChoice, wrongTags) {
     const lines = [
       `科目：《${bankName || "期末复习"}》`,
       `题型：${q.typeLabel || q.type}`
@@ -991,6 +991,9 @@
     if (userChoice) {
       const isWrong = q.ans && String(userChoice).toUpperCase() !== String(q.ans).toUpperCase();
       lines.push(`学生刚才的作答：${userChoice}${isWrong ? "（做错了！请重点狙击这个误选）" : "（答对了）"}`);
+    }
+    if (Array.isArray(wrongTags) && wrongTags.length) {
+      lines.push(`学生自标错因：${wrongTags.join("、")}（请务必针对该错因重点开药：如“概念混淆”重点对比易混概念，“题干看漏/审题粗心”标出陷阱关键词，“蒙对”讲清锁定正解的铁律）`);
     }
     if (q.origExp) lines.push(`原题自带解析：${q.origExp}`);
     return lines.join("\n");
@@ -1025,7 +1028,7 @@
 
     const messages = [
       { role: "system", content: sysPrompt },
-      { role: "user", content: formatQuestionContext(q, bankName, userChoice) }
+      { role: "user", content: formatQuestionContext(q, bankName, userChoice, opts.wrongTags) }
     ];
 
     const callOpts = {
@@ -1167,7 +1170,7 @@
 3. 如果学生说“还是不懂”，立刻换一个更接地气的类比重新讲，千万别重复上一遍的原话。
 
 【当前题目完整上下文】：
-${formatQuestionContext(q, bankName, opts.userChoice || "")}${killerCtx}`;
+${formatQuestionContext(q, bankName, opts.userChoice || "", opts.wrongTags)}${killerCtx}`;
 
     const messages = [{ role: "system", content: sysPrompt }];
     (history || []).slice(-10).forEach((m) => {

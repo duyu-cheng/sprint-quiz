@@ -10,8 +10,8 @@
   const Exporter = global.AppExporter;
   const CloudSync = global.AppSync;
 
-  const APP_WEB_VERSION = "4.23";
-  const APP_WEB_VERSION_CODE = 63;
+  const APP_WEB_VERSION = "4.24";
+  const APP_WEB_VERSION_CODE = 64;
   const DEFAULT_APK_URL = "https://nuandeng.top/apk";
   const REMOTE_OTA_MANIFESTS = [
     "https://api.nuandeng.top/ota/ota-manifest.json",
@@ -2034,12 +2034,88 @@
     window.scrollTo({ top: 0 });
   }
 
+  function renderWrongTagFilterBar() {
+    const bar = document.getElementById("pureWrongTagBar");
+    if (!bar) return;
+    if (!wrongSessionMode || !currentBank || !progress) {
+      bar.style.display = "none";
+      bar.innerHTML = "";
+      return;
+    }
+    const qs = currentBank.questions || [];
+    const qIdSet = new Set(qs.map((q) => q.id));
+    const validWrongIds = Object.keys(progress.wrongSet || {}).filter((qid) => qIdSet.has(qid));
+    if (!validWrongIds.length && !wrongTagFilter) {
+      bar.style.display = "none";
+      bar.innerHTML = "";
+      return;
+    }
+    const tagCount = {};
+    let untagged = 0;
+    validWrongIds.forEach((qid) => {
+      const tgs = getQuestionWrongTags(qid);
+      if (!tgs.length) untagged++;
+      else tgs.forEach((t) => { tagCount[t] = (tagCount[t] || 0) + 1; });
+    });
+    const sortedTags = Object.entries(tagCount).sort((a, b) => {
+      if (a[0] === "蒙对") return -1;
+      if (b[0] === "蒙对") return 1;
+      return b[1] - a[1];
+    });
+    // 只有至少标过 1 条错因（或当前正处于某错因筛选中）才显示筛选条，避免未标错因用户多出空条
+    if (!sortedTags.length && !wrongTagFilter) {
+      bar.style.display = "none";
+      bar.innerHTML = "";
+      return;
+    }
+    const pills = [
+      `<button type="button" class="wtb-pill ${!wrongTagFilter ? "active" : ""}" onclick="App.switchWrongTagInQuiz('')">全部错题 <span>${validWrongIds.length}</span></button>`,
+      ...sortedTags.map(([tg, cnt]) => {
+        const isG = tg === "蒙对";
+        const isAct = wrongTagFilter === tg;
+        const safe = esc(tg).replace(/'/g, "\\'");
+        return `<button type="button" class="wtb-pill ${isG ? "is-guess" : ""} ${isAct ? "active" : ""}" onclick="App.switchWrongTagInQuiz('${safe}')">${isG ? "🎲 " : ""}${esc(tg)} <span>${cnt}</span></button>`;
+      }),
+      ...(untagged > 0
+        ? [`<button type="button" class="wtb-pill ${wrongTagFilter === "__untagged__" ? "active" : ""}" onclick="App.switchWrongTagInQuiz('__untagged__')">未标错因 <span>${untagged}</span></button>`]
+        : [])
+    ];
+    bar.innerHTML = `<div class="wtb-inner">${pills.join("")}</div>`;
+    bar.style.display = "";
+  }
+
+  function switchWrongTagInQuiz(tag) {
+    if (!currentBank) return;
+    const nextTag = String(tag || "");
+    wrongTagFilter = nextTag;
+    const stateEl = document.getElementById("fState");
+    if (stateEl) stateEl.value = "wrong";
+    applyFilter();
+    if (!filtered.length) {
+      toast(nextTag ? `「${nextTag === "__untagged__" ? "未标错因" : nextTag}」已全部消灭，已切回全部错题` : "🎉 错题已全部清零！");
+      if (nextTag) {
+        wrongTagFilter = "";
+        applyFilter();
+      }
+    }
+    wrongSessionMode = true;
+    filtered.forEach((q) => {
+      const prev = progress.answers[q.id];
+      if (prev && prev.choice && !wrongPrevChoice[q.id]) wrongPrevChoice[q.id] = String(prev.choice);
+    });
+    curIdx = 0;
+    renderQuiz();
+    window.scrollTo({ top: 0 });
+  }
+
   function exitPureQuiz() {
     closeQuizSheet();
     closeJumpSheet();
     closeTutorSheet();
     closeNoteSheet();
     wrongTagFilter = "";
+    const bar = document.getElementById("pureWrongTagBar");
+    if (bar) { bar.style.display = "none"; bar.innerHTML = ""; }
     document.body.classList.remove("in-pure-quiz");
     document.getElementById("viewQuizPure").style.display = "none";
     if (quizReturnTarget === "hub" && currentBank) {
@@ -2177,7 +2253,7 @@
       const q = filtered[idx];
       if (!q || q.aiKiller || killerDraftMap[q.id] || prefetchInFlight.has(q.id)) return;
       prefetchInFlight.add(q.id);
-      AI.explainQuestionKiller(q, bankName, cfg, { userChoice: "", style, modelOverride })
+      AI.explainQuestionKiller(q, bankName, cfg, { userChoice: "", style, modelOverride, wrongTags: getQuestionWrongTags(q.id) })
         .then((res) => {
           killerDraftMap[q.id] = res;
           if (filtered[curIdx] && filtered[curIdx].id === q.id) renderQuiz();
@@ -2676,14 +2752,21 @@
       </div>`;
     }
 
+    renderWrongTagFilterBar();
     const typeTxt = q.typeLabel || Parser.TYPE_LABELS[q.type] || "题目";
     const metaRight = [reciteMode ? "背题模式" : "", q.warn ? "有争议提醒" : ""].filter(Boolean).join(" · ");
     const curQTags = getQuestionWrongTags(q.id);
-    const wrongTagLabel = wrongTagFilter
-      ? (wrongTagFilter === "__untagged__" ? "未标记错因" : wrongTagFilter)
-      : (curQTags.length ? curQTags.slice(0, 2).join(" · ") : "");
-    const prevChoiceTag = (wrongSessionMode && !revealed)
-      ? `<span class="wrong-prev-tag">${wrongTagLabel ? esc(wrongTagLabel) : "错题重做"}${wrongPrevChoice[q.id] ? ` · 上次选 ${esc(wrongPrevChoice[q.id])}` : ""}</span>`
+    const hasRecallInfo = wrongSessionMode && (curQTags.length > 0 || !!wrongPrevChoice[q.id]);
+    const wrongRecallStripHtml = hasRecallInfo
+      ? `<div class="wrong-recall-strip">
+          <span class="wrs-left">
+            <span class="wrs-ico">${curQTags.includes("蒙对") && curQTags.length === 1 ? "🎲" : "🏷️"}</span>
+            ${curQTags.length
+              ? `<span class="wrs-lbl">上次错因：</span>${curQTags.map((t) => `<span class="wrs-tag ${t === "蒙对" ? "is-guess" : ""}">${esc(t)}</span>`).join("")}`
+              : `<span class="wrs-lbl">错题重做</span>`}
+          </span>
+          ${wrongPrevChoice[q.id] ? `<span class="wrs-prev">曾误选 ${esc(wrongPrevChoice[q.id])}</span>` : ""}
+        </div>`
       : "";
     const bankNameEl = document.getElementById("pureBankName");
     if (bankNameEl && currentBank) bankNameEl.textContent = currentBank.name || "";
@@ -2704,8 +2787,9 @@
       <div class="pure-q-main">
         <div class="pure-q-meta">
           <span>${esc(typeTxt)} · ${esc(q.chapter)}${q.topic && q.topic !== q.chapter ? " · " + esc(q.topic) : ""}</span>
-          ${prevChoiceTag || (metaRight ? `<span style="color:var(--accent)">${esc(metaRight)}</span>` : "")}
+          ${metaRight ? `<span style="color:var(--accent)">${esc(metaRight)}</span>` : ""}
         </div>
+        ${wrongRecallStripHtml}
         ${sharedHtml}
         <h2 class="pure-q-stem">${esc(q.stem)}</h2>
         ${q.qImg ? `<div class="q-img-wrap"><img class="q-img" src="${esc(q.qImg)}" alt="试题配图" loading="lazy" onclick="App.openImgLightbox('${esc(q.qImg)}')" /></div>` : ""}
@@ -3051,6 +3135,7 @@
     try {
       const res = await AI.explainQuestionKiller(q, currentBank.name, cfg, {
         userChoice,
+        wrongTags: getQuestionWrongTags(q.id),
         style: prefs.tutorStyle || "killer",
         modelOverride,
         // 后台沿用 SSE 防卡顿加速通道，但界面不逐字抖动，全部生成完毕后一次性完整呈现
@@ -3384,6 +3469,7 @@
       const activeKiller = killerDraftMap[q.id] || q.aiKiller || null;
       const reply = await AI.askTutorChat(q, currentBank.name, historySnap, text, cfg, {
         userChoice: rec ? rec.choice : "",
+        wrongTags: getQuestionWrongTags(q.id),
         killerDraft: activeKiller,
         style: prefs.tutorStyle || "killer",
         modelOverride,
@@ -5617,7 +5703,7 @@ D. 芽孢
     openBankManageQs, openBankAppendImport, openPublicBanksSheet, setPublicBankCat, setPublicBankSub, claimPublicBankUI, claimPublicCategoryUI, claimAllPublicBanksUI,
     openBank, openBankPure, openBankAndEnhance,
     switchHubTab, switchTab, syncHubFilterCount, setChapGroupMode, openChapterPure, openChapterActionsSheet, renameChapter, redoChapter, redoWrongBook, redoCurrentGroup,
-    enterPureQuiz, exitPureQuiz, openQuizSheet, closeQuizSheet,
+    enterPureQuiz, exitPureQuiz, switchWrongTagInQuiz, openQuizSheet, closeQuizSheet,
     toggleCurrentStar, editCurrentQuestion, copyCurrentAskAI, redoCurrentQuestion,
     deleteBankById, exportBankById,
     applyFilter, resetFilters, toggleRecite, toggleShuffle, toggleDedup, startMock50, toggleMobileFilters, renderQuiz,
