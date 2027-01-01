@@ -1,15 +1,15 @@
 {
-  "webVersion": "4.24",
-  "webVersionCode": 64,
+  "webVersion": "4.25",
+  "webVersionCode": 65,
   "minApkVersionCode": 31,
   "latestApkVersionCode": 36,
   "latestApkVersionName": "3.1.5",
   "apkDownloadUrl": "https://nuandeng.top/apk",
-  "changelog": "① 错题本刷题页顶部新增「错因快筛条」（全部错题 / 蒙对 / 概念混淆 / 没背熟 / 粗心看漏等），点一下原地切换只刷对应错因，考前跳过粗心题专攻硬骨头；② 错题本每道题干上方新增醒目「上次错因 + 曾误选」踩坑提醒条（作答前后始终可见）；③ AI 补精讲与问 AI 老师自动读取你的错因标签，按你的薄弱点精准拆解。",
+  "changelog": "① 万能解析器全面适配「学习通作业/章节检测汇总 PDF」：自动过滤汇总页眉与「1. 学生学习页面」类分组头（精准转为「第 1 份作业」等章节，彻底消除假简答题）；② 全面支持蓝色圆标无点号题号（单选/多选/填空/名词解释/简答全题型精准拆题）与填空「第一空：」自动洗白；③ 兼容未公布标答时的「我的作答：X」自动截断选项并暂作参考答案。",
   "files": [
     {
       "path": "index.html",
-      "sha256": "bd64385ed56ba7f7f0b5d441488d991107e405b997e586f7ba09d21773c367fb",
+      "sha256": "4696fdc3aa140cf1178786b3144c5be2de9adbfde26c5b4ce89947801b4f5523",
       "size": 61924
     },
     {
@@ -29,8 +29,8 @@
     },
     {
       "path": "js/parser.js",
-      "sha256": "c5047caaa9ff74456da2d1a4cb3fbea2287d471aa820c7d749acc35dafb0c4ad",
-      "size": 56522
+      "sha256": "261c8cf9d7dd6d4030fc8ef81584f5fdad0d9a9689052e8bdb45fbf95c34d9ed",
+      "size": 59614
     },
     {
       "path": "js/ai.js",
@@ -49,7 +49,7 @@
     },
     {
       "path": "js/app.js",
-      "sha256": "e68f1ec91fc2e2e8e2ad8c5eb7d2d57b2f3fc9757883b56afe5322ce06f42251",
+      "sha256": "7f526f130df63a7757634d8f85c2684a8f7cc4c09678ac41da6753be57704431",
       "size": 250134
     },
     {

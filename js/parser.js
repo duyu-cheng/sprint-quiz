@@ -178,6 +178,14 @@
       }
     } else if (type === "blank" || type === "short") {
       finalOpts = [];
+      if (type === "blank" && ans) {
+        // 清理学习通填空题前缀 "第一空：；脾经；第二空：；肝经" -> "脾经；肝经"
+        const cleanedBlank = ans
+          .replace(/第[一二三四五六七八九十\d]+空\s*[:：]\s*[;；]?\s*/g, "")
+          .replace(/[;；]{2,}/g, "；")
+          .replace(/^[;；\s]+|[;；\s]+$/g, "");
+        if (cleanedBlank) ans = cleanedBlank;
+      }
     }
 
     const typeLabel = q.typeLabel || TYPE_LABELS[type] || "单选题";
@@ -372,6 +380,7 @@
     let currentTypeLabel = "";
     let currentShared = "";
     let cur = null;
+    let lastOrigNum = 0;
     let readingField = "stem"; // stem | opts | ans | exp | meta_skip | my_ans_skip
 
     function pushCurrent() {
@@ -388,6 +397,12 @@
       if (!cur.ans && cur.origNum && ansMap[cur.origNum]) {
         cur.ans = ansMap[cur.origNum];
       }
+      // 如果无教师公布标准答案，但存在「我的作答：X」，自动作为参考答案回填并标注提醒
+      if (!cur.ans && cur._myAnsFallback) {
+        cur.ans = cur._myAnsFallback;
+        cur.warn = cur.warn || "原卷仅显示「我的作答」未公布标准答案，已暂填为参考答案，刷题时请留意核对。";
+      }
+      delete cur._myAnsFallback;
       if (cur.stem && cur.stem.length >= 2) {
         questions.push(cur);
       }
@@ -396,7 +411,7 @@
     }
 
     // 过滤 PDF 页眉页脚与学习通/超星/Word 表单导出噪音行
-    const pageNoiseRe = /^(?:.{0,30}第\s*\d+\s*页\s*(?:[\/／]\s*)?(?:共\s*\d+\s*页)?|[-—–]\s*\d+\s*[-—–]|Page\s*\d+(?:\s*of\s*\d+)?|\d+(?:\.\d+)?\s*分|AI\s*(?:讲解|解析|答疑)|智能分析|未提交|已提交|窗体顶端|窗体底端|题量\s*[:：]\s*\d+.*|作答时间\s*[:：].*|最终成绩.*|本次成绩.*|查看作答记录.*)$/i;
+    const pageNoiseRe = /^(?:.{0,30}第\s*\d+\s*页\s*(?:[\/／]\s*)?(?:共\s*\d+\s*页)?|[-—–]\s*\d+\s*[-—–]|Page\s*\d+(?:\s*of\s*\d+)?|\d+(?:\.\d+)?\s*分|AI\s*(?:讲解|解析|答疑)|智能分析|未提交|已提交|窗体顶端|窗体底端|学习通(?:作业|考试|章节检测).{0,20}汇总|共\s*\d+\s*份\s*[·•\-—].*|题量\s*[:：]\s*\d+.*|作答时间\s*[:：].*|最终成绩.*|本次成绩.*|查看作答记录.*)$/i;
     // 学习通作业头部标识（上一行通常是章节名）
     const cxMetaHeaderRe = /^题量\s*[:：]\s*\d+/;
     // 知识点块头（学习通每题答案下方附带的知识点标签，避免污染答案或下一题）
@@ -410,10 +425,10 @@
     // 题号开头：1. / 1、 / (1) / （1） / 【1】 / 第1题 / 甚至允许 "6 3." 轻微空格错位或仅题号换行
     const qStartRe = /^(?:第\s*(\d{1,4})\s*题[\.、:：\s]*|[(（【](\d{1,4})[)）】][\.、\s]*|(\d{1,4})\s*[\.、\)）]\s*)(.*)$/;
     // 答案行（兼容学习通多选 "我的答案:ABD:xx; yy;正确答案:ABD:xx; yy;" / 跨行后的 "...;正确答案:C:...;" / 理科 "解："）
-    const ansLineRe = /^(?:[;；:：、\s]*)(?:我的答案\s*[:：].*?)?(?:【?\s*(?:参考答案|标准答案|正确答案|答案|答|解|解答|Answer)\s*】?)\s*[:：]\s*(.*)$/i;
+    const ansLineRe = /^(?:[;；:：、\s]*)(?:我的(?:答案|作答)\s*[:：].*?)?(?:【?\s*(?:参考答案|标准答案|正确答案|答案|答|解|解答|Answer)\s*】?)\s*[:：]\s*(.*)$/i;
     const ansLineLooseRe = /^(?:【\s*(?:参考答案|标准答案|正确答案|答案)\s*】)\s*(.*)$/i;
     const cxWrappedAnsRe = /(?:^|[;；\s])(?:正确答案|参考答案|标准答案)\s*[:：]\s*(.*)$/i;
-    const cxMyAnsOnlyRe = /^我的答案\s*[:：]/;
+    const cxMyAnsOnlyRe = /^我的(?:答案|作答)\s*[:：]\s*(.*)$/;
     // 解析行
     const expLineRe = /^(?:【?\s*(?:答案解析|试题解析|名师解析|解析|详解|分析|Explanation)\s*】?)\s*[:：]?\s*(.*)$/i;
     // 题眼/秒选行（如果导入的是已经带题眼的文本）
@@ -441,7 +456,7 @@
       if (t.length < 2 || t.length > 24) return false;
       if (/[？?。；;!！:：,，|｜]/.test(t)) return false;
       if (/_{2,}|[（(]\s*[）)]|【\s*】/.test(t)) return false;
-      if (/共\s*\d+\s*题|依据原题|含参考答案|原文整理|答案速查表|参考答案表|标准答案表|答案汇总/.test(t)) return false;
+      if (/共\s*\d+\s*[题份]|仅教师公布|依据原题|含参考答案|原文整理|答案速查表|参考答案表|标准答案表|答案汇总/.test(t)) return false;
       if (/(?:是|有|为|指|包括|称为|属于|除外|有关|无关|下列|关于|哪项|哪种|哪些|叙述|描述|特点|区别|作用|原因|功能|错误|正确)$/.test(t)) return false;
       if (/^(?:下列|关于|有关|哪项|哪种|哪些|下述|以下|属于|不属于|下列哪)/.test(t)) return false;
       if (isAnyOptionLine(t) || noteLineRe.test(t) || ansLineRe.test(t) || ansLineLooseRe.test(t)) return false;
@@ -459,6 +474,7 @@
         qTypeLabel = tagM[1].endsWith("题") || tagM[1] === "名词解释" ? tagM[1] : tagM[1] + "题";
         cleanRest = tagM[2];
       }
+      if (origNum > 0) lastOrigNum = origNum;
       cur = {
         origNum: origNum || 0,
         set: opts.setName || "导入题库",
@@ -483,12 +499,26 @@
       const nextLine = lines[i + 1] || "";
       const next2Line = lines[i + 2] || "";
 
-      // 0.0 学习通/超星章节头识别：紧邻 "题量: xx 满分: xx" 上方的短标题行
+      // 0.0 学习通/超星章节头识别：紧邻 "题量: xx" 或汇总插件 "1. 学生学习页面\n单选题" 上方的短标题行
       if (cxMetaHeaderRe.test(nextLine) && line.length >= 2 && line.length <= 36 && !pageNoiseRe.test(line) && !ansLineRe.test(line)) {
         pushCurrent();
         currentChapter = stripBullet(line).replace(/^#+\s*/, "").trim();
         currentShared = "";
         continue;
+      }
+      // 0.0b 学习通汇总导出插件分段标题：如 "1. 学生学习页面" / "2. 课后作业"（紧邻题型标题行，绝不当成简答题）
+      const cxGroupM = line.match(/^(\d{1,3})\s*[\.、\)）]\s*(.{2,36})$/);
+      if (cxGroupM) {
+        const grpNum = cxGroupM[1];
+        const grpTitle = cxGroupM[2].trim();
+        const isGenericPageTitle = /^(?:学生学习页面|章节检测|作业详情|课程作业|课后作业|在线作业|随堂测验|单元测试)$/.test(grpTitle);
+        const followedByTypeHeader = sectionTypeRe.test(nextLine) && !/[？?。]|_{2,}|[（(]\s*[）)]/.test(grpTitle) && !isOptionALine(nextLine);
+        if (isGenericPageTitle || followedByTypeHeader) {
+          pushCurrent();
+          currentChapter = isGenericPageTitle ? `第 ${grpNum} 份作业` : `${grpNum}. ${grpTitle}`;
+          currentShared = "";
+          continue;
+        }
       }
 
       // 0. 忽略页眉页脚与学习通表单噪音行
@@ -536,8 +566,8 @@
         const val = aMatch[1].trim();
         const inlineExpSplit = val.split(/\s*(?:【?\s*(?:答案解析|解析|详解)\s*】?)\s*[:：]\s*/);
         let rawAns = inlineExpSplit[0].trim();
-        // 学习通格式 "C:是科学的世界观;" 或 "ABC:选项1; 选项2;" -> 只提取前导纯选项字母
-        const cxChoiceM = rawAns.match(/^([A-F]{1,6})\s*[:：]/i);
+        // 学习通格式 "C:是科学的世界观;" / "A. 由中间向两侧" / "ABC:选项1; 选项2;" -> 只提取前导纯选项字母
+        const cxChoiceM = rawAns.match(/^([A-F]{1,6})\s*[:：\.．、]/i);
         if (cxChoiceM && cur.opts.length >= 2) {
           rawAns = cxChoiceM[1].toUpperCase();
         }
@@ -557,8 +587,14 @@
         continue;
       }
 
-      // 4.5 学习通跨行 "我的答案:..."（正确答案在下一行时，先截断选项防止污染 E 选项）
-      if (cur && cxMyAnsOnlyRe.test(line)) {
+      // 4.5 学习通跨行 "我的答案:..." 或未公布标答时的 "我的作答:A"（截断选项防污染，无标答时留作兜底参考）
+      const myAnsM = cur ? line.match(cxMyAnsOnlyRe) : null;
+      if (myAnsM && cur) {
+        const myVal = (myAnsM[1] || "").trim();
+        if (myVal && !cur.ans && !cur._myAnsFallback) {
+          const cxChoiceM = myVal.match(/^([A-F]{1,6})(?=$|[\s:：\.．、])/i);
+          cur._myAnsFallback = (cxChoiceM && cur.opts.length >= 2) ? cxChoiceM[1].toUpperCase() : myVal;
+        }
         readingField = "my_ans_skip";
         continue;
       }
@@ -677,11 +713,22 @@
           }
         }
       }
-      if (!qMatch && cur && cur.origNum) {
-        // 容错2：题号漏标点但严格连续，如 "146 苯与水分子之间..."
-        const bareNumM = line.match(/^(\d{1,4})\s+([^\d\s].{4,})$/);
-        if (bareNumM && parseInt(bareNumM[1], 10) === cur.origNum + 1) {
-          qMatch = [line, null, null, bareNumM[1], bareNumM[2]];
+      if (!qMatch) {
+        // 容错2：PDF 蓝色圆标题号无点号，如 "1 婴儿病痫方..." / "116 二人上马" / "175 请列举..."
+        const bareNumM = line.match(/^(\d{1,4})\s+([^\d\s].+)$/);
+        if (bareNumM && !isAnyOptionLine(line) && !ansLineRe.test(line) && !cxMyAnsOnlyRe.test(line)) {
+          const candNum = parseInt(bareNumM[1], 10);
+          const candRest = bareNumM[2].trim();
+          const isStrictSeq = lastOrigNum > 0 && candNum === lastOrigNum + 1;
+          const hasExplicitTag = /^[【\[\(（]\s*(单选|多选|判断|填空|简答|名词解释|论述|不定项)/.test(candRest);
+          const looksLikeNewQ =
+            isStrictSeq ||
+            hasExplicitTag ||
+            isOptionALine(nextLine) ||
+            (candNum === 1 && (!cur || readingField === "ans" || readingField === "exp") && (isOptionALine(nextLine) || isOptionALine(next2Line) || ansLineRe.test(nextLine)));
+          if (looksLikeNewQ && candRest.length >= 2) {
+            qMatch = [line, null, null, bareNumM[1], candRest];
+          }
         }
       }
       if (qMatch) {
